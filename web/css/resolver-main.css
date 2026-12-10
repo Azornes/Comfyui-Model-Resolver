@@ -12386,11 +12386,12 @@ a.mr-image-preview-resource-name:hover {
     min-width: 0;
 }
 
-.mr-options-integration-title-line {
+.mr-options-integration-row-actions {
     display: flex;
     align-items: center;
-    gap: var(--mr-spacing-8, 8px);
-    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--mr-spacing-12, 12px);
+    flex-shrink: 0;
 }
 
 .mr-options-integration-title {
@@ -12422,10 +12423,16 @@ a.mr-image-preview-resource-name:hover {
 }
 
 .mr-options-integration-status {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 88px;
     font-size: 11px;
     font-weight: 600;
-    padding: 1px 7px;
+    padding: 2px 9px;
     border-radius: 999px;
+    text-align: center;
+    white-space: nowrap;
 }
 
 .mr-options-integration-status.is-installed {

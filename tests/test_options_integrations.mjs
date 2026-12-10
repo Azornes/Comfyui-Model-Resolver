@@ -109,6 +109,9 @@ test('Options Integrations section renders adapter cards with GitHub links, supp
     assert.equal(items.length, 2);
     const firstToggle = items[0].querySelector('.mr-options-integration-toggle');
     const firstBody = items[0].querySelector('.mr-options-integration-body');
+    const firstRowActions = items[0].querySelector('.mr-options-integration-row-actions');
+    assert.ok(firstRowActions?.querySelector('.mr-options-integration-status'));
+    assert.ok(firstRowActions?.querySelector('.mr-options-integration-repo-link'));
     assert.equal(firstBody.hidden, true);
     assert.equal(firstToggle.getAttribute('aria-expanded'), 'false');
 

@@ -3343,14 +3343,14 @@ export const optionsMethods = {
                             <button type="button" class="mr-options-integration-toggle" aria-expanded="false">
                                 <span class="mr-options-collapse-chevron" aria-hidden="true">${getSvgIcon('chevronDown')}</span>
                                 <span class="mr-options-integration-row-main">
-                                    <span class="mr-options-integration-title-line">
-                                        <span class="mr-options-integration-title">${displayName}</span>
-                                        <span class="mr-options-integration-status ${statusClass}">${esc(statusLabel)}</span>
-                                    </span>
+                                    <span class="mr-options-integration-title">${displayName}</span>
                                     ${previewLine ? `<span class="mr-options-integration-meta">${previewLine}</span>` : ''}
                                 </span>
                             </button>
-                            ${repoUrl ? `<a class="mr-options-inline-link mr-options-integration-repo-link" href="${esc(repoUrl)}" target="_blank" rel="noopener noreferrer"><span>GitHub</span><span aria-hidden="true">${getSvgIcon('externalLink')}</span></a>` : ''}
+                            <div class="mr-options-integration-row-actions">
+                                <span class="mr-options-integration-status ${statusClass}">${esc(statusLabel)}</span>
+                                ${repoUrl ? `<a class="mr-options-inline-link mr-options-integration-repo-link" href="${esc(repoUrl)}" target="_blank" rel="noopener noreferrer"><span>GitHub</span><span aria-hidden="true">${getSvgIcon('externalLink')}</span></a>` : ''}
+                            </div>
                         </div>
                         <div class="mr-options-integration-body" hidden>
                             ${summary ? `<p class="mr-options-integration-summary">${summary}</p>` : ''}
