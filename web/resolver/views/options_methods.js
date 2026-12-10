@@ -3331,17 +3331,11 @@ export const optionsMethods = {
                     ? limitations.map(entry => `<li><span class="mr-options-integration-bullet is-limit" aria-hidden="true">${getSvgIcon('info')}</span><span>${esc(entry)}</span></li>`).join('')
                     : '<li class="is-empty"><span>No known integration limitations.</span></li>';
 
-                const metaParts = [];
-                if (nodeTypes.length) {
-                    metaParts.push(nodeTypes.slice(0, 3).join(', ') + (nodeTypes.length > 3 ? ` +${nodeTypes.length - 3}` : ''));
-                }
-                if (supports.length) {
-                    metaParts.push(`${supports.length} supported`);
-                }
-                if (limitations.length) {
-                    metaParts.push(`${limitations.length} ${limitations.length === 1 ? 'note' : 'notes'}`);
-                }
-                const metaLine = esc(metaParts.join(' · '));
+                const previewLine = summary || (
+                    nodeTypes.length
+                        ? `${nodeTypes.length} supported node${nodeTypes.length === 1 ? '' : 's'}`
+                        : ''
+                );
 
                 return `
                     <article class="mr-options-integration-item" data-adapter-id="${esc(item.adapter_id || '')}" data-installed="${isInstalled ? 'true' : 'false'}">
@@ -3352,16 +3346,20 @@ export const optionsMethods = {
                                     <span class="mr-options-integration-title-line">
                                         <span class="mr-options-integration-title">${displayName}</span>
                                         <span class="mr-options-integration-status ${statusClass}">${esc(statusLabel)}</span>
-                                        ${packageName ? `<span class="mr-options-integration-pkg">${packageName}</span>` : ''}
                                     </span>
-                                    ${metaLine ? `<span class="mr-options-integration-meta">${metaLine}</span>` : ''}
+                                    ${previewLine ? `<span class="mr-options-integration-meta">${previewLine}</span>` : ''}
                                 </span>
                             </button>
                             ${repoUrl ? `<a class="mr-options-inline-link mr-options-integration-repo-link" href="${esc(repoUrl)}" target="_blank" rel="noopener noreferrer"><span>GitHub</span><span aria-hidden="true">${getSvgIcon('externalLink')}</span></a>` : ''}
                         </div>
                         <div class="mr-options-integration-body" hidden>
                             ${summary ? `<p class="mr-options-integration-summary">${summary}</p>` : ''}
-                            ${nodeBadgesHtml ? `<div class="mr-options-integration-nodes">${nodeBadgesHtml}</div>` : ''}
+                            ${(packageName || nodeBadgesHtml) ? `
+                                <div class="mr-options-integration-nodes">
+                                    ${packageName ? `<span class="mr-options-integration-pkg">Package: <code>${packageName}</code></span>` : ''}
+                                    ${nodeBadgesHtml}
+                                </div>
+                            ` : ''}
                             <div class="mr-options-integration-columns">
                                 <div class="mr-options-integration-col">
                                     <div class="mr-options-integration-col-title">Supported</div>
