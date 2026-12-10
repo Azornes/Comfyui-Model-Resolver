@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { Window } from 'happy-dom';
 
@@ -266,6 +268,12 @@ test('Options Integrations Request Node Support inspector loads installed nodes,
 
     assert.equal(panel.hidden, false);
     assert.equal(toggleBtn.getAttribute('aria-expanded'), 'true');
+    assert.equal(toggleBtn.classList.contains('is-active'), true);
+    const cssText = fs.readFileSync(
+      path.resolve('web/css/resolver-main.css'),
+      'utf8'
+    );
+    assert.match(cssText, /\.mr-options-node-request-panel\[hidden\]\s*\{\s*display:\s*none;/);
     assert.ok(fetchCalls.some(c => c.url === '/model_resolver/custom-nodes/installed'));
     assert.match(workflowSelect.innerHTML, /MyCustomLoraLoader/);
 

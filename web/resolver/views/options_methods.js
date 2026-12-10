@@ -885,7 +885,7 @@ export const optionsMethods = {
                             <div class="mr-options-section-head mr-options-integrations-head">
                                 <div>
                                     <h4 class="mr-options-section-title">Custom Node Integrations</h4>
-                                    <p class="mr-options-db-message">Overview of dedicated custom-node adapters, automatic widget scanning, supported features, and known limitations.</p>
+                                    <p class="mr-options-db-message mr-options-integrations-subtitle">Dedicated adapters, automatic widget scanning, and support requests.</p>
                                 </div>
                                 <button id="mr-options-request-node-toggle" type="button" class="mr-btn mr-btn-secondary" aria-expanded="false" aria-controls="mr-options-node-request-panel">
                                     <span aria-hidden="true">${getSvgIcon('externalLink')}</span>
@@ -894,71 +894,78 @@ export const optionsMethods = {
                             </div>
                             <div class="mr-options-grid">
                                 <div class="mr-options-panel">
-                                    <div id="mr-options-node-request-panel" class="mr-options-node-request-panel" hidden>
-                                        <div class="mr-options-node-request-head">
-                                            <div>
-                                                <h5 class="mr-options-integration-title">Inspect Custom Node for GitHub Issue or AI Agent</h5>
-                                                <p class="mr-options-db-message">Pick a node from your current workflow or installed ComfyUI nodes to collect its schema, GitHub link, JS widgets, and serialized sample.</p>
-                                            </div>
-                                            <a class="mr-options-inline-link mr-options-integrations-request-link" href="https://github.com/Azornes/Comfyui-Model-Resolver/issues/new?template=custom-node-support.yml" target="_blank" rel="noopener noreferrer">
-                                                <span>Blank issue</span>
-                                                <span aria-hidden="true">${getSvgIcon('externalLink')}</span>
-                                            </a>
-                                        </div>
-                                        <div class="mr-options-node-request-controls">
-                                            <div class="mr-options-node-request-field">
-                                                <label class="mr-options-label" for="mr-options-request-workflow-node">From current workflow</label>
-                                                <div class="mr-options-node-request-inline">
-                                                    <select id="mr-options-request-workflow-node" class="mr-options-input">
-                                                        <option value="">Select a node from workflow...</option>
-                                                    </select>
-                                                    <button id="mr-options-request-use-selected" type="button" class="mr-btn mr-btn-secondary mr-btn-sm">Use selected</button>
+                                    <div class="mr-options-stack mr-options-integrations-stack">
+                                        <div id="mr-options-node-request-panel" class="mr-options-node-request-panel" hidden>
+                                            <div class="mr-options-node-request-head">
+                                                <div>
+                                                    <h5 class="mr-options-integration-title">Inspect Custom Node for Support</h5>
+                                                    <p class="mr-options-db-message">Select a node from your workflow or installed ComfyUI nodes to pre-fill a GitHub Issue or copy an AI agent report.</p>
                                                 </div>
+                                                <a class="mr-options-inline-link mr-options-integrations-request-link" href="https://github.com/Azornes/Comfyui-Model-Resolver/issues/new?template=custom-node-support.yml" target="_blank" rel="noopener noreferrer">
+                                                    <span>Blank issue</span>
+                                                    <span aria-hidden="true">${getSvgIcon('externalLink')}</span>
+                                                </a>
                                             </div>
-                                            <div class="mr-options-node-request-field">
-                                                <label class="mr-options-label" for="mr-options-request-node-search">Or search installed ComfyUI nodes</label>
-                                                <div class="mr-options-node-request-inline">
-                                                    <input id="mr-options-request-node-search" class="mr-options-input" type="text" placeholder="Filter by node name, type, or package...">
-                                                    <select id="mr-options-request-installed-node" class="mr-options-input">
-                                                        <option value="">Loading installed nodes...</option>
-                                                    </select>
+                                            <div class="mr-options-node-request-grid">
+                                                <div class="mr-options-node-request-field">
+                                                    <label class="mr-options-label" for="mr-options-request-workflow-node">From current workflow</label>
+                                                    <div class="mr-options-node-request-inline">
+                                                        <select id="mr-options-request-workflow-node" class="mr-options-input">
+                                                            <option value="">Select a node from workflow...</option>
+                                                        </select>
+                                                        <button id="mr-options-request-use-selected" type="button" class="mr-btn mr-btn-secondary mr-btn-sm">Use selected</button>
+                                                    </div>
+                                                </div>
+                                                <div class="mr-options-node-request-field">
+                                                    <label class="mr-options-label" for="mr-options-request-node-search">Or installed ComfyUI nodes</label>
+                                                    <div class="mr-options-node-request-inline">
+                                                        <input id="mr-options-request-node-search" class="mr-options-input" type="text" placeholder="Filter nodes...">
+                                                        <select id="mr-options-request-installed-node" class="mr-options-input">
+                                                            <option value="">Select an installed node...</option>
+                                                        </select>
+                                                    </div>
                                                 </div>
                                             </div>
                                             <div class="mr-options-node-request-field">
                                                 <label class="mr-options-label" for="mr-options-request-notes">Notes / expected behavior (optional)</label>
                                                 <textarea id="mr-options-request-notes" class="mr-options-input mr-options-node-request-notes" rows="2" placeholder="Optional: describe what widgets hold models or what isn't working..."></textarea>
                                             </div>
+                                            <div id="mr-options-request-preview" class="mr-options-node-request-preview">
+                                                <div class="mr-options-db-message">Select a node above to inspect its schema and prepare a GitHub Issue or Agent prompt.</div>
+                                            </div>
+                                            <div class="mr-options-db-actions mr-options-node-request-actions">
+                                                <button id="mr-options-request-open-issue" type="button" class="mr-btn mr-btn-primary" disabled>
+                                                    <span aria-hidden="true">${getSvgIcon('externalLink')}</span>
+                                                    <span>Open Pre-filled GitHub Issue</span>
+                                                </button>
+                                                <button id="mr-options-request-copy-agent" type="button" class="mr-btn mr-btn-secondary" disabled>
+                                                    <span aria-hidden="true">${getSvgIcon('copy')}</span>
+                                                    <span>Copy for Agent / Issue</span>
+                                                </button>
+                                            </div>
                                         </div>
-                                        <div id="mr-options-request-preview" class="mr-options-node-request-preview">
-                                            <div class="mr-options-db-message">Select a node above to inspect its schema and prepare a GitHub Issue or Agent prompt.</div>
+
+                                        <div id="mr-options-integrations-list" class="mr-options-integrations-list">
+                                            <div class="mr-options-db-message">Loading custom node integrations...</div>
                                         </div>
-                                        <div class="mr-options-node-request-actions">
-                                            <button id="mr-options-request-open-issue" type="button" class="mr-btn mr-btn-primary" disabled>
-                                                <span aria-hidden="true">${getSvgIcon('externalLink')}</span>
-                                                <span>Open Pre-filled GitHub Issue</span>
-                                            </button>
-                                            <button id="mr-options-request-copy-agent" type="button" class="mr-btn mr-btn-secondary" disabled>
-                                                <span aria-hidden="true">${getSvgIcon('copy')}</span>
-                                                <span>Copy for Agent / Issue</span>
-                                            </button>
+
+                                        <div class="mr-options-integrations-builtin">
+                                            <h5 class="mr-options-integrations-subhead">Automatic &amp; Built-in Compatibility</h5>
+                                            <div class="mr-options-db-summary">
+                                                <div class="mr-options-db-row mr-options-integration-builtin-row">
+                                                    <span>Automatic INPUT_TYPES Scanner</span>
+                                                    <strong>Discovers standard combo model widgets across installed custom nodes</strong>
+                                                </div>
+                                                <div class="mr-options-db-row mr-options-integration-builtin-row">
+                                                    <span>Built-in &amp; V3 Rules</span>
+                                                    <strong>Core loaders and V3 <code>define_schema</code> nodes (e.g. <code>H3VideoLoraForImage</code>, <code>MiniMaxH3Loader</code>)</strong>
+                                                </div>
+                                                <div class="mr-options-db-row mr-options-integration-builtin-row">
+                                                    <span>Native LoRA Stack Validation</span>
+                                                    <strong>Disabled missing rows in <code>LoadLoraModel</code> / <code>LoadLoraTextEncoder</code> do not block queue</strong>
+                                                </div>
+                                            </div>
                                         </div>
-                                    </div>
-                                    <div class="mr-options-integrations-overview">
-                                        <div class="mr-options-integration-overview-card">
-                                            <strong>Automatic INPUT_TYPES Scanner</strong>
-                                            <span>Discovers standard combo model widgets across installed custom nodes automatically.</span>
-                                        </div>
-                                        <div class="mr-options-integration-overview-card">
-                                            <strong>Built-in &amp; V3 Rules</strong>
-                                            <span>Explicit widget mappings for ComfyUI core and V3 <code>define_schema</code> loaders (including <code>H3VideoLoraForImage</code> and <code>MiniMaxH3Loader</code>).</span>
-                                        </div>
-                                        <div class="mr-options-integration-overview-card">
-                                            <strong>Native LoRA Stack Validation</strong>
-                                            <span>Allows disabled missing rows in <code>LoadLoraModel</code> / <code>LoadLoraTextEncoder</code> without blocking queue execution.</span>
-                                        </div>
-                                    </div>
-                                    <div id="mr-options-integrations-list" class="mr-options-integrations-list">
-                                        <div class="mr-options-db-message">Loading custom node integrations...</div>
                                     </div>
                                 </div>
                             </div>
@@ -3266,16 +3273,18 @@ export const optionsMethods = {
                             </div>
                             ${repoUrl ? `<a class="mr-options-inline-link mr-options-integration-repo-link" href="${esc(repoUrl)}" target="_blank" rel="noopener noreferrer"><span>GitHub</span><span aria-hidden="true">${getSvgIcon('externalLink')}</span></a>` : ''}
                         </div>
-                        ${summary ? `<p class="mr-options-integration-summary">${summary}</p>` : ''}
-                        ${nodeBadgesHtml ? `<div class="mr-options-integration-nodes">${nodeBadgesHtml}</div>` : ''}
-                        <div class="mr-options-integration-columns">
-                            <div class="mr-options-integration-col">
-                                <div class="mr-options-integration-col-title">Supported</div>
-                                <ul class="mr-options-integration-list">${supportsHtml}</ul>
-                            </div>
-                            <div class="mr-options-integration-col">
-                                <div class="mr-options-integration-col-title">Notes &amp; Limitations</div>
-                                <ul class="mr-options-integration-list">${limitationsHtml}</ul>
+                        <div class="mr-options-integration-card-body">
+                            ${summary ? `<p class="mr-options-integration-summary">${summary}</p>` : ''}
+                            ${nodeBadgesHtml ? `<div class="mr-options-integration-nodes">${nodeBadgesHtml}</div>` : ''}
+                            <div class="mr-options-integration-columns">
+                                <div class="mr-options-integration-col">
+                                    <div class="mr-options-integration-col-title">Supported</div>
+                                    <ul class="mr-options-integration-list">${supportsHtml}</ul>
+                                </div>
+                                <div class="mr-options-integration-col">
+                                    <div class="mr-options-integration-col-title">Notes &amp; Limitations</div>
+                                    <ul class="mr-options-integration-list">${limitationsHtml}</ul>
+                                </div>
                             </div>
                         </div>
                     </article>
@@ -3394,6 +3403,7 @@ export const optionsMethods = {
         const loadInstalledNodesForRequest = async () => {
             if (!requestInstalledNodeSelect) return;
             if (!Array.isArray(this.installedCustomNodesCache)) {
+                requestInstalledNodeSelect.innerHTML = '<option value="">Loading installed nodes...</option>';
                 try {
                     const data = await this.fetchJson(
                         '/model_resolver/custom-nodes/installed',
@@ -3403,7 +3413,7 @@ export const optionsMethods = {
                     this.installedCustomNodesCache = Array.isArray(data?.nodes) ? data.nodes : [];
                 } catch (error) {
                     console.warn('Model Resolver: failed to load installed custom nodes:', error);
-                    requestInstalledNodeSelect.innerHTML = '<option value="">Could not load installed nodes</option>';
+                    requestInstalledNodeSelect.innerHTML = '<option value="">Could not load nodes (restart ComfyUI if updated)</option>';
                     return;
                 }
             }
@@ -3438,11 +3448,23 @@ export const optionsMethods = {
                 : (supportLevel === 'static_rule' ? 'Static widget rule' : 'Not specifically integrated');
 
             requestPreviewEl.innerHTML = `
-                <div class="mr-options-node-request-summary">
-                    <div><span>Node:</span> <code>${escIntegrations(report.node_type || '')}</code> (${escIntegrations(report.display_name || '')})</div>
-                    <div><span>Package:</span> <code>${escIntegrations(report.package_name || 'unknown')}</code>${repoUrl ? ` · <a class="mr-options-inline-link" href="${escIntegrations(repoUrl)}" target="_blank" rel="noopener noreferrer">GitHub</a>` : ''}</div>
-                    <div><span>Definition:</span> <code>${escIntegrations(report.api_style || 'unknown')}</code> · <span>Support:</span> <strong>${escIntegrations(supportLabel)}</strong></div>
-                    <div><span>Frontend JS:</span> ${jsFiles.length} file(s)${indicatorTags.length ? ` (${escIntegrations(indicatorTags.join(', '))})` : ''} · <span>Sample attached:</span> ${report.sample_node ? 'Yes' : 'No'}</div>
+                <div class="mr-options-db-summary">
+                    <div class="mr-options-db-row">
+                        <span>Node</span>
+                        <strong><code>${escIntegrations(report.node_type || '')}</code> (${escIntegrations(report.display_name || '')})</strong>
+                    </div>
+                    <div class="mr-options-db-row">
+                        <span>Package</span>
+                        <strong><code>${escIntegrations(report.package_name || 'unknown')}</code>${repoUrl ? ` · <a class="mr-options-inline-link" href="${escIntegrations(repoUrl)}" target="_blank" rel="noopener noreferrer">GitHub</a>` : ''}</strong>
+                    </div>
+                    <div class="mr-options-db-row">
+                        <span>Schema &amp; Frontend JS</span>
+                        <strong><code>${escIntegrations(report.api_style || 'unknown')}</code> · ${jsFiles.length} JS file(s)${indicatorTags.length ? ` (${escIntegrations(indicatorTags.join(', '))})` : ''}</strong>
+                    </div>
+                    <div class="mr-options-db-row">
+                        <span>Current Support</span>
+                        <strong>${escIntegrations(supportLabel)} · Sample: ${report.sample_node ? 'Attached' : 'None'}</strong>
+                    </div>
                 </div>
             `;
         };
@@ -3510,6 +3532,7 @@ export const optionsMethods = {
             requestNodePanel.hidden = !open;
             if (requestNodeToggleBtn) {
                 requestNodeToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                requestNodeToggleBtn.classList.toggle('is-active', Boolean(open));
             }
             if (open) {
                 populateWorkflowRequestSelect();
