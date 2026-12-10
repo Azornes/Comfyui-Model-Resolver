@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Window } from 'happy-dom';
-import { escapeHtml, safeStorage } from '../web/resolver/utils/html_utils.js';
+import { copyTextToClipboard, escapeHtml, safeStorage } from '../web/resolver/utils/html_utils.js';
+import { getSvgIcon } from '../web/utils/icon_utils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,13 +15,14 @@ const workflowStateMethodsFile = path.resolve(__dirname, '../web/resolver/shell/
 // Load tabsExportMethods with mocked app and api
 globalThis.__mockApp = globalThis.__mockApp || {};
 const exportSource = fs.readFileSync(exportMethodsFile, 'utf8')
-    .replace(/import\s+\{\s*escapeHtml,\s*safeStorage\s*\}\s+from\s+["'][^"']+["'];?/, '')
+    .replace(/import\s+\{\s*copyTextToClipboard,\s*escapeHtml,\s*safeStorage\s*\}\s+from\s+["'][^"']+["'];?/, '')
+    .replace(/import\s+\{\s*getSvgIcon\s*\}\s+from\s+["'][^"']+["'];?/, '')
     .replace(/import\s+\{\s*app\s*\}\s+from\s+["'][^"']+["'];?/, 'const app = globalThis.__mockApp;')
     .replace(/import\s+\{\s*api\s*\}\s+from\s+["'][^"']+["'];?/, 'const api = globalThis.__mockApi || {};')
     .replace(/export\s+const\s+tabsExportMethods\s*=/, 'const tabsExportMethods =');
 
-const moduleFn = new Function('escapeHtml', 'safeStorage', `${exportSource}; return tabsExportMethods;`);
-const tabsExportMethods = moduleFn(escapeHtml, safeStorage);
+const moduleFn = new Function('copyTextToClipboard', 'escapeHtml', 'safeStorage', 'getSvgIcon', `${exportSource}; return tabsExportMethods;`);
+const tabsExportMethods = moduleFn(copyTextToClipboard, escapeHtml, safeStorage, getSvgIcon);
 
 // Load workflowStateMethods with mocked app and log
 const workflowStateSource = fs.readFileSync(workflowStateMethodsFile, 'utf8')
@@ -296,4 +298,74 @@ test('applyExport removes stale node.properties.models entries for active nodes'
         }
     ]);
     delete globalThis.__mockApp.graph;
+});
+
+test('loadExportTab groups models by category, splits subpath, and filters missing links', async () => {
+    setupDom();
+    const content = document.createElement('div');
+    document.body.appendChild(content);
+    const workflow = { nodes: [{ id: 4 }] };
+
+    const dialog = {
+        ...tabsExportMethods,
+        ...workflowStateMethods,
+        contentElement: content,
+        activeTab: 'export',
+        activeWorkflowRouteKey: 'main-route',
+        activeWorkflowSignature: 'sig-grouped',
+        getCurrentWorkflow: () => workflow,
+        getWorkflowSignature: () => 'sig-grouped',
+        getActiveWorkflowRouteKey: () => 'main-route',
+        missingModels: [
+            { original_path: 'MINIMAXH3/concept/HMNSFW-AIO-V2.5.safetensors', category: 'loras' }
+        ],
+        workflowLoadedModelCaches: new Map([
+            ['main-route\nsig-grouped', {
+                signature: 'sig-grouped',
+                data: {
+                    loaded_models: [
+                        {
+                            original_path: 'MINIMAXH3/minimax_vae.safetensors',
+                            category: 'vae',
+                            resolved_path: 'E:/models/vae/MINIMAXH3/minimax_vae.safetensors'
+                        }
+                    ],
+                    total: 1
+                }
+            }]
+        ]),
+        fetchJson: async (endpoint) => {
+            if (endpoint === '/model_resolver/export/lookup') {
+                return {
+                    links: [
+                        null,
+                        { url: 'https://huggingface.co/Comfy-Org/MiniMax/resolve/main/minimax_vae.safetensors', source: 'workflow' }
+                    ]
+                };
+            }
+            return {};
+        },
+    };
+
+    await dialog.loadExportTab(workflow);
+
+    const groups = Array.from(content.querySelectorAll('[data-export-group]')).map(el => el.dataset.exportGroup);
+    assert.deepEqual(groups, ['loras', 'vae']);
+
+    const names = Array.from(content.querySelectorAll('.mr-export-name')).map(el => el.textContent);
+    assert.deepEqual(names, ['HMNSFW-AIO-V2.5.safetensors', 'minimax_vae.safetensors']);
+
+    const subpaths = Array.from(content.querySelectorAll('.mr-export-subpath')).map(el => el.textContent);
+    assert.deepEqual(subpaths, ['MINIMAXH3/concept/', 'MINIMAXH3/']);
+
+    assert.equal(content.querySelector('[data-export-count-all]')?.textContent, '2');
+    assert.equal(content.querySelector('[data-export-count-missing]')?.textContent, '1');
+    assert.equal(content.querySelector('[data-export-open="0"]')?.disabled, true);
+    assert.equal(content.querySelector('[data-export-open="1"]')?.disabled, false);
+
+    // Filter to missing links only
+    content.querySelector('[data-export-filter="missing"]')?.click();
+    assert.equal(content.querySelector('[data-export-row="0"]')?.style.display, '');
+    assert.equal(content.querySelector('[data-export-row="1"]')?.style.display, 'none');
+    assert.equal(content.querySelector('[data-export-group="vae"]')?.style.display, 'none');
 });

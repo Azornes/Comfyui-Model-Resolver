@@ -101,7 +101,7 @@ export const tabsLoadedMethods = {
             return this.loadLoadedModels(workflow);
         } else if (this.activeTab === 'export') {
             if (this.contentElement) {
-                this.contentElement.style.overflowY = 'auto';
+                this.contentElement.style.overflowY = 'hidden';
             }
             this.setMissingFooterControlsVisible(false);
             return this.loadExportTab(workflow);

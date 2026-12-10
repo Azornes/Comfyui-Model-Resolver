@@ -1,6 +1,43 @@
-import { escapeHtml, safeStorage } from "../utils/html_utils.js";
+import { copyTextToClipboard, escapeHtml, safeStorage } from "../utils/html_utils.js";
+import { getSvgIcon } from "../../utils/icon_utils.js";
 import { app } from "../../../../../scripts/app.js";
 import { api } from "../../../../../scripts/api.js";
+
+const EXPORT_CATEGORY_LABELS = {
+    diffusion_models: 'Diffusion Models',
+    unet: 'UNet',
+    checkpoints: 'Checkpoints',
+    loras: 'LoRAs',
+    text_encoders: 'Text Encoders',
+    clip: 'CLIP',
+    clip_vision: 'CLIP Vision',
+    vae: 'VAE',
+    controlnet: 'ControlNet',
+    upscale_models: 'Upscale Models',
+    embeddings: 'Embeddings',
+    ipadapter: 'IP-Adapter',
+    style_models: 'Style Models',
+    unknown: 'Other'
+};
+
+const EXPORT_SOURCE_LABELS = {
+    workflow: 'from workflow',
+    hf_index: 'HuggingFace',
+    huggingface: 'HuggingFace',
+    civitai: 'CivitAI',
+    model_list: 'ComfyUI-Manager list',
+    popular: 'curated list',
+    civarchive: 'CivArchive',
+    civitai_hash: 'CivitAI · hash',
+    hf_hash: 'HuggingFace · hash',
+    civitai_metadata: 'CivitAI · saved metadata',
+    huggingface_metadata: 'HuggingFace · saved metadata',
+    civarchive_metadata: 'CivArchive · saved metadata',
+    model_list_metadata: 'ComfyUI-Manager · saved metadata',
+    popular_metadata: 'curated list · saved metadata',
+    saved_metadata: 'saved metadata',
+    manual: 'entered by you'
+};
 
 export const tabsExportMethods = {
     findLiveNodes(res) {
@@ -97,11 +134,65 @@ export const tabsExportMethods = {
         };
     },
 
+    splitExportPath(pathValue) {
+        const full = String(pathValue || '').replace(/\\/g, '/');
+        const parts = full.split('/');
+        const filename = parts.pop() || full;
+        const folder = parts.length ? parts.join('/') + '/' : '';
+        return { filename, folder, full };
+    },
+
+    formatExportCategoryLabel(category) {
+        const key = String(category || 'unknown').trim().toLowerCase();
+        if (EXPORT_CATEGORY_LABELS[key]) {
+            return EXPORT_CATEGORY_LABELS[key];
+        }
+        return key
+            .replace(/[_-]+/g, ' ')
+            .replace(/\b\w/g, (ch) => ch.toUpperCase()) || 'Other';
+    },
+
+    getExportSourceBadgeTone(link, isPending = false) {
+        if (isPending && !link?.url) return 'is-pending';
+        if (!link?.url) return 'is-missing';
+        const src = link.url_source || link.source || '';
+        if (src === 'manual') return 'is-manual';
+        if (src === 'workflow') return 'is-workflow';
+        return 'is-found';
+    },
+
+    collectExportModels(entries, inputOf) {
+        return entries.map((entry, index) => ({
+            entry,
+            name: entry.original_path,
+            directory: entry.category,
+            url: (inputOf(index)?.value || '').trim()
+        }));
+    },
+
+    async buildExportMarkdown(models) {
+        const payload = {
+            models: models.map(({ name, url, directory }) => ({ name, url, directory }))
+        };
+        const data = this.fetchJson
+            ? await this.fetchJson('/model_resolver/export/markdown', {
+                method: 'POST',
+                body: JSON.stringify(payload)
+            }, 'Build export markdown')
+            : await (await api.fetchApi('/model_resolver/export/markdown', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            })).json();
+        return data?.markdown || '';
+    },
+
     async loadExportTab(workflow = null) {
         if (!this.contentElement) return;
 
         if (this.autoResolveButton) this.autoResolveButton.style.display = 'none';
         if (this.downloadAllButton) this.downloadAllButton.style.display = 'none';
+        this.contentElement.style.overflowY = 'hidden';
 
         workflow = workflow || this.getCurrentWorkflow();
         if (!workflow) {
@@ -129,7 +220,7 @@ export const tabsExportMethods = {
 
         if (!loadedModelsData) {
             if (this.contentElement) {
-                this.contentElement.innerHTML = '<div class="mr-export-header"><p class="mr-export-hint">Scanning workflow models...</p></div>';
+                this.contentElement.innerHTML = '<div class="mr-empty-state"><p>Scanning workflow models...</p></div>';
             }
             try {
                 loadedModelsData = this.fetchJson
@@ -228,28 +319,9 @@ export const tabsExportMethods = {
             }
         }
 
-        const sourceLabels = {
-            workflow: 'from workflow',
-            hf_index: 'HuggingFace',
-            huggingface: 'HuggingFace',
-            civitai: 'CivitAI',
-            model_list: 'ComfyUI-Manager list',
-            popular: 'curated list',
-            civarchive: 'CivArchive',
-            civitai_hash: 'CivitAI · hash',
-            hf_hash: 'HuggingFace · hash',
-            civitai_metadata: 'CivitAI · saved metadata',
-            huggingface_metadata: 'HuggingFace · saved metadata',
-            civarchive_metadata: 'CivArchive · saved metadata',
-            model_list_metadata: 'ComfyUI-Manager · saved metadata',
-            popular_metadata: 'curated list · saved metadata',
-            saved_metadata: 'saved metadata',
-            manual: 'entered by you'
-        };
-
         const describe = (link) => {
             if (!link || !link.url) return '';
-            const label = sourceLabels[link.url_source] || sourceLabels[link.source] || link.source || '';
+            const label = EXPORT_SOURCE_LABELS[link.url_source] || EXPORT_SOURCE_LABELS[link.source] || link.source || '';
             return `${label}${link.match_type === 'hash' && !label.includes('hash') ? ' · hash match' : ''}`;
         };
 
@@ -264,73 +336,308 @@ export const tabsExportMethods = {
             }
         };
 
-        let html = `
-            <div class="mr-export-header">
-                <p class="mr-export-hint">
-                    Links are looked up automatically. Paste one for any model that is missing a link (or leave it empty — it will be listed as &ldquo;no public link&rdquo;). Applying writes into the open workflow; save it afterwards.
-                </p>
-            </div>
-            <div class="mr-export-list">
-        `;
-
+        const grouped = new Map();
         entries.forEach((entry, index) => {
-            const formatted = this.formatExportFilename(entry.original_path);
-            const link = this.exportLinks[keyOf(entry)];
-            const hasFullPath = Boolean(entry.full_path);
-
-            html += `
-                <div class="mr-export-row">
-                    <div class="mr-export-col-name">
-                        <div class="mr-export-name" title="${escapeHtml(formatted.full)}">${escapeHtml(formatted.display)}</div>
-                        <span class="mr-export-category-tag">${escapeHtml(entry.category || 'unknown')}</span>
-                    </div>
-                    <div class="mr-export-col-url">
-                        <input class="mr-input mr-export-input" data-export-url="${index}" type="url" placeholder="Looking up..." value="${escapeHtml(link?.url || '')}">
-                        <span class="mr-export-source" data-export-source="${index}">${escapeHtml(describe(link))}</span>
-                    </div>
-                    <div class="mr-export-col-actions">
-                        ${hasFullPath ? `<button type="button" class="mr-btn mr-btn-secondary mr-btn-sm" data-export-hash="${index}" title="Hash the local file and look it up on HuggingFace, CivitAI and CivArchive">Find by hash</button>` : ''}
-                        <button type="button" class="mr-btn mr-btn-secondary mr-btn-sm" data-export-open="${index}" title="Open link in a new tab">↗</button>
-                    </div>
-                </div>
-            `;
+            const category = entry.category || 'unknown';
+            if (!grouped.has(category)) grouped.set(category, []);
+            grouped.get(category).push({ entry, index });
         });
 
+        let html = `
+            <div class="mr-export-shell">
+                <div class="mr-export-toolbar">
+                    <div class="mr-export-toolbar-top">
+                        <div class="mr-export-title-block">
+                            <div class="mr-export-title">Workflow model links</div>
+                            <p class="mr-export-hint">
+                                Links are looked up automatically. Paste any missing URL, then apply to embed links into the open workflow.
+                            </p>
+                        </div>
+                        <div class="mr-export-summary" data-export-summary></div>
+                    </div>
+                    <div class="mr-export-toolbar-controls">
+                        <div class="mr-export-filters" role="group" aria-label="Filter export models">
+                            <button type="button" class="mr-btn-filter active" data-export-filter="all">
+                                All <span class="mr-export-filter-count" data-export-count-all>${entries.length}</span>
+                            </button>
+                            <button type="button" class="mr-btn-filter" data-export-filter="missing">
+                                Missing link <span class="mr-export-filter-count" data-export-count-missing>0</span>
+                            </button>
+                        </div>
+                        <div class="mr-export-toolbar-actions">
+                            <button type="button" class="mr-btn mr-btn-secondary mr-btn-sm" data-export-hash-all title="Hash local models that are missing a link and look them up">
+                                ${getSvgIcon('hash', 'currentColor', 'mr-export-btn-icon')}
+                                <span>Hash missing</span>
+                            </button>
+                            <button type="button" class="mr-btn mr-btn-secondary mr-btn-sm" data-export-copy-md title="Copy the Markdown model links list to clipboard">
+                                ${getSvgIcon('copy', 'currentColor', 'mr-export-btn-icon')}
+                                <span>Copy Markdown</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="mr-export-scroll mr-scrollable">
+                    <div class="mr-export-list">
+        `;
+
+        for (const [category, groupItems] of grouped.entries()) {
+            const categoryLabel = this.formatExportCategoryLabel(category);
+            html += `
+                <section class="mr-export-group mr-model-section" data-export-group="${escapeHtml(category)}">
+                    <div class="mr-export-group-header mr-model-section-header">
+                        <div class="mr-model-section-heading">
+                            <span class="mr-model-section-title">${escapeHtml(categoryLabel)}</span>
+                            <span class="mr-model-count-pill" data-export-group-count>${groupItems.length}</span>
+                        </div>
+                    </div>
+                    <div class="mr-export-group-rows">
+            `;
+
+            for (const { entry, index } of groupItems) {
+                const key = keyOf(entry);
+                const isCached = key in this.exportLinks;
+                const link = this.exportLinks[key];
+                const isPending = !isCached;
+                const parts = this.splitExportPath(entry.original_path);
+                const hasFullPath = Boolean(entry.full_path);
+                const nodeCount = Array.isArray(entry.all_node_refs) ? entry.all_node_refs.length : 1;
+                const sourceText = link?.url
+                    ? describe(link)
+                    : (isPending ? 'Looking up...' : 'no public link');
+                const badgeTone = this.getExportSourceBadgeTone(link, isPending);
+                const rowTone = link?.url ? 'is-linked' : (isPending ? 'is-pending' : 'is-missing');
+                const hasValidHttpUrl = /^https?:\/\//i.test(link?.url || '');
+                const hasUrl = Boolean((link?.url || '').trim());
+
+                html += `
+                    <div class="mr-export-row ${rowTone}" data-export-row="${index}">
+                        <div class="mr-export-row-head">
+                            <div class="mr-export-identity">
+                                <span class="mr-export-status-dot" aria-hidden="true"></span>
+                                <div class="mr-export-name-wrap">
+                                    <div class="mr-export-name" title="${escapeHtml(parts.full)}">${escapeHtml(parts.filename)}</div>
+                                    ${(parts.folder || nodeCount > 1 || !hasFullPath) ? `
+                                        <div class="mr-export-meta">
+                                            ${parts.folder ? `<span class="mr-export-subpath" title="${escapeHtml(parts.full)}">${escapeHtml(parts.folder)}</span>` : ''}
+                                            ${nodeCount > 1 ? `<span class="mr-export-meta-pill">${nodeCount} nodes</span>` : ''}
+                                            ${!hasFullPath ? `<span class="mr-export-meta-pill is-muted" title="File is not available on disk at a resolved local path">Not on disk</span>` : ''}
+                                        </div>
+                                    ` : ''}
+                                </div>
+                            </div>
+                            <span class="mr-export-source ${badgeTone}" data-export-source="${index}">${escapeHtml(sourceText)}</span>
+                        </div>
+                        <div class="mr-export-row-url">
+                            <input class="mr-input mr-export-input" data-export-url="${index}" type="url" placeholder="${isPending ? 'Looking up...' : 'Paste a download URL'}" value="${escapeHtml(link?.url || '')}">
+                            <div class="mr-export-col-actions">
+                                ${hasFullPath ? `
+                                    <button type="button" class="mr-btn mr-btn-secondary mr-btn-sm mr-export-hash-btn" data-export-hash="${index}" title="Hash the local file and look it up on HuggingFace, CivitAI and CivArchive">
+                                        ${getSvgIcon('hash', 'currentColor', 'mr-export-btn-icon')}
+                                        <span>Find by hash</span>
+                                    </button>
+                                ` : ''}
+                                <button type="button" class="mr-btn mr-btn-secondary mr-btn-sm mr-export-icon-btn" data-export-copy="${index}" title="Copy link" aria-label="Copy link" ${hasUrl ? '' : 'disabled'}>
+                                    ${getSvgIcon('copy', 'currentColor', 'mr-export-btn-icon')}
+                                </button>
+                                <button type="button" class="mr-btn mr-btn-secondary mr-btn-sm mr-export-icon-btn" data-export-open="${index}" title="Open link in a new tab" aria-label="Open link in a new tab" ${hasValidHttpUrl ? '' : 'disabled'}>
+                                    ${getSvgIcon('externalLink', 'currentColor', 'mr-export-btn-icon')}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            html += `
+                    </div>
+                </section>
+            `;
+        }
+
         html += `
-            </div>
-            <div class="mr-export-options">
-                <label class="mr-checkbox-label">
-                    <input type="checkbox" data-export-option="note" ${loadOption('note') ? 'checked' : ''}> Add &ldquo;Model links&rdquo; note
-                </label>
-                <label class="mr-checkbox-label">
-                    <input type="checkbox" data-export-option="properties" ${loadOption('properties') ? 'checked' : ''}> Write links into loader nodes
-                </label>
-                <label class="mr-checkbox-label">
-                    <input type="checkbox" data-export-option="node" ${loadOption('node') ? 'checked' : ''}> Add Model Resolver node
-                </label>
-            </div>
-            <div class="mr-export-footer">
-                <button type="button" class="mr-btn mr-btn-primary" data-export-apply>Apply to workflow</button>
+                        <div class="mr-export-filter-empty" data-export-filter-empty style="display: none;">
+                            <p>All models in this workflow already have links.</p>
+                            <button type="button" class="mr-btn mr-btn-secondary mr-btn-sm" data-export-show-all>Show all models</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="mr-export-footer-bar">
+                    <div class="mr-export-options">
+                        <label class="mr-checkbox-label" title="Creates or updates a Markdown Note node listing all workflow model links">
+                            <input type="checkbox" data-export-option="note" ${loadOption('note') ? 'checked' : ''}> Add &ldquo;Model links&rdquo; note
+                        </label>
+                        <label class="mr-checkbox-label" title="Saves model download URLs into each loader node's properties">
+                            <input type="checkbox" data-export-option="properties" ${loadOption('properties') ? 'checked' : ''}> Write links into loader nodes
+                        </label>
+                        <label class="mr-checkbox-label" title="Adds a Model Resolver helper node so ComfyUI Manager recognizes the dependency">
+                            <input type="checkbox" data-export-option="node" ${loadOption('node') ? 'checked' : ''}> Add Model Resolver node
+                        </label>
+                    </div>
+                    <div class="mr-export-footer">
+                        <button type="button" class="mr-btn mr-btn-primary" data-export-apply>Apply to workflow</button>
+                    </div>
+                </div>
             </div>
         `;
 
         this.contentElement.innerHTML = html;
 
+        const rowOf = (index) => this.contentElement.querySelector(`[data-export-row="${index}"]`);
         const inputOf = (index) => this.contentElement.querySelector(`[data-export-url="${index}"]`);
         const sourceOf = (index) => this.contentElement.querySelector(`[data-export-source="${index}"]`);
+        const openBtnOf = (index) => this.contentElement.querySelector(`[data-export-open="${index}"]`);
+        const copyBtnOf = (index) => this.contentElement.querySelector(`[data-export-copy="${index}"]`);
+        const summaryEl = this.contentElement.querySelector('[data-export-summary]');
+        const countAllEl = this.contentElement.querySelector('[data-export-count-all]');
+        const countMissingEl = this.contentElement.querySelector('[data-export-count-missing]');
+        const hashAllBtn = this.contentElement.querySelector('[data-export-hash-all]');
+        const filterEmptyEl = this.contentElement.querySelector('[data-export-filter-empty]');
+        let activeFilter = 'all';
+
+        const applyFilter = (nextFilter = activeFilter) => {
+            activeFilter = nextFilter;
+            this.contentElement.querySelectorAll('[data-export-filter]').forEach((btn) => {
+                btn.classList.toggle('active', btn.dataset.exportFilter === activeFilter);
+            });
+
+            let visibleTotal = 0;
+            this.contentElement.querySelectorAll('[data-export-group]').forEach((group) => {
+                const rows = Array.from(group.querySelectorAll('[data-export-row]'));
+                let visibleInGroup = 0;
+                rows.forEach((row) => {
+                    const idx = Number(row.dataset.exportRow);
+                    const hasUrl = Boolean((inputOf(idx)?.value || '').trim());
+                    const visible = activeFilter === 'all' || !hasUrl;
+                    row.style.display = visible ? '' : 'none';
+                    if (visible) visibleInGroup++;
+                });
+                group.style.display = visibleInGroup > 0 ? '' : 'none';
+                const countPill = group.querySelector('[data-export-group-count]');
+                if (countPill) {
+                    countPill.textContent = activeFilter === 'all'
+                        ? String(rows.length)
+                        : `${visibleInGroup}/${rows.length}`;
+                }
+                visibleTotal += visibleInGroup;
+            });
+
+            if (filterEmptyEl) {
+                filterEmptyEl.style.display = (activeFilter === 'missing' && visibleTotal === 0) ? 'flex' : 'none';
+            }
+        };
+
+        const syncSummaryAndActions = () => {
+            let linked = 0;
+            let missingCount = 0;
+            let pendingCount = 0;
+            let hashableMissing = 0;
+
+            entries.forEach((entry, index) => {
+                const key = keyOf(entry);
+                const url = (inputOf(index)?.value || '').trim();
+                const isPending = !(key in this.exportLinks) && !url;
+                if (url) {
+                    linked++;
+                } else if (isPending) {
+                    pendingCount++;
+                } else {
+                    missingCount++;
+                    if (entry.full_path) hashableMissing++;
+                }
+            });
+
+            if (countAllEl) countAllEl.textContent = String(entries.length);
+            if (countMissingEl) countMissingEl.textContent = String(missingCount + pendingCount);
+
+            if (summaryEl) {
+                const pills = [`<span class="mr-export-summary-pill">${entries.length} model${entries.length === 1 ? '' : 's'}</span>`];
+                if (linked > 0) {
+                    pills.push(`<span class="mr-export-summary-pill is-linked">${linked} linked</span>`);
+                }
+                if (missingCount > 0) {
+                    pills.push(`<span class="mr-export-summary-pill is-missing">${missingCount} missing</span>`);
+                } else if (pendingCount === 0) {
+                    pills.push('<span class="mr-export-summary-pill is-linked">All ready</span>');
+                }
+                if (pendingCount > 0) {
+                    pills.push(`<span class="mr-export-summary-pill is-pending">${pendingCount} looking up</span>`);
+                }
+                summaryEl.innerHTML = pills.join('');
+            }
+
+            if (hashAllBtn && !hashAllBtn.dataset.mrBatchRunning) {
+                hashAllBtn.disabled = hashableMissing === 0;
+            }
+        };
+
+        const syncRowState = (index, { isPending = false } = {}) => {
+            const row = rowOf(index);
+            const input = inputOf(index);
+            const sourceEl = sourceOf(index);
+            const openBtn = openBtnOf(index);
+            const copyBtn = copyBtnOf(index);
+            const url = (input?.value || '').trim();
+            const link = this.exportLinks[keyOf(entries[index])];
+            const tone = this.getExportSourceBadgeTone(url ? (link || { url, source: 'manual' }) : null, isPending);
+
+            if (row) {
+                row.classList.remove('is-linked', 'is-missing', 'is-pending');
+                row.classList.add(url ? 'is-linked' : (isPending ? 'is-pending' : 'is-missing'));
+            }
+            if (sourceEl) {
+                sourceEl.classList.remove('is-found', 'is-workflow', 'is-manual', 'is-missing', 'is-pending');
+                sourceEl.classList.add(tone);
+            }
+            if (openBtn) {
+                openBtn.disabled = !/^https?:\/\//i.test(url);
+            }
+            if (copyBtn) {
+                copyBtn.disabled = !url;
+            }
+        };
+
         const setLink = (index, link) => {
             this.exportLinks[keyOf(entries[index])] = link;
             const input = inputOf(index);
             if (input && link?.url) input.value = link.url;
             if (sourceOf(index)) sourceOf(index).textContent = describe(link);
+            syncRowState(index);
+            syncSummaryAndActions();
         };
+
+        syncSummaryAndActions();
 
         entries.forEach((entry, index) => {
             inputOf(index)?.addEventListener('input', (e) => {
                 const url = e.target.value.trim();
                 this.exportLinks[keyOf(entry)] = url ? { url, source: 'manual', url_source: 'manual' } : null;
                 if (sourceOf(index)) {
-                    sourceOf(index).textContent = url ? describe(this.exportLinks[keyOf(entry)]) : '';
+                    sourceOf(index).textContent = url ? describe(this.exportLinks[keyOf(entry)]) : 'no public link';
+                }
+                syncRowState(index);
+                syncSummaryAndActions();
+            });
+        });
+
+        this.contentElement.querySelectorAll('[data-export-filter]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                applyFilter(btn.dataset.exportFilter || 'all');
+            });
+        });
+
+        this.contentElement.querySelector('[data-export-show-all]')?.addEventListener('click', () => {
+            applyFilter('all');
+        });
+
+        this.contentElement.querySelectorAll('[data-export-copy]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const url = inputOf(btn.dataset.exportCopy)?.value.trim();
+                if (!url) return;
+                const copied = await copyTextToClipboard(url);
+                if (copied) {
+                    this.showNotification?.('Link copied to clipboard', 'success');
+                } else {
+                    this.showNotification?.('Could not copy link', 'error');
                 }
             });
         });
@@ -351,6 +658,69 @@ export const tabsExportMethods = {
             });
         });
 
+        hashAllBtn?.addEventListener('click', async () => {
+            const targets = entries
+                .map((entry, index) => ({ entry, index }))
+                .filter(({ entry, index }) => entry.full_path && !(inputOf(index)?.value || '').trim());
+            if (!targets.length) return;
+
+            const originalHtml = hashAllBtn.innerHTML;
+            hashAllBtn.dataset.mrBatchRunning = '1';
+            hashAllBtn.disabled = true;
+            let foundCount = 0;
+            try {
+                for (let i = 0; i < targets.length; i++) {
+                    if (!hashAllBtn.isConnected) return;
+                    const { entry, index } = targets[i];
+                    const rowBtn = this.contentElement.querySelector(`[data-export-hash="${index}"]`);
+                    hashAllBtn.textContent = `Hashing ${i + 1}/${targets.length}...`;
+                    if (rowBtn && !rowBtn.disabled) {
+                        const found = await this.exportFindByHash(entry, rowBtn, (link) => setLink(index, link));
+                        if (found) foundCount++;
+                    }
+                }
+                this.showNotification?.(
+                    foundCount
+                        ? `Found ${foundCount} link${foundCount === 1 ? '' : 's'} by hash`
+                        : 'No additional links found by hash',
+                    foundCount ? 'success' : 'info'
+                );
+            } finally {
+                delete hashAllBtn.dataset.mrBatchRunning;
+                if (hashAllBtn.isConnected) {
+                    hashAllBtn.innerHTML = originalHtml;
+                    syncSummaryAndActions();
+                }
+            }
+        });
+
+        const copyMdBtn = this.contentElement.querySelector('[data-export-copy-md]');
+        copyMdBtn?.addEventListener('click', async () => {
+            const models = this.collectExportModels(entries, inputOf);
+            const originalHtml = copyMdBtn.innerHTML;
+            copyMdBtn.disabled = true;
+            try {
+                const markdown = await this.buildExportMarkdown(models);
+                if (!markdown) {
+                    this.showNotification?.('Nothing to copy', 'info');
+                    return;
+                }
+                const copied = await copyTextToClipboard(markdown);
+                if (copied) {
+                    this.showNotification?.('Markdown links copied to clipboard', 'success');
+                } else {
+                    this.showNotification?.('Could not copy Markdown links', 'error');
+                }
+            } catch (error) {
+                this.showNotification?.('Could not build Markdown links: ' + error.message, 'error');
+            } finally {
+                if (copyMdBtn.isConnected) {
+                    copyMdBtn.innerHTML = originalHtml;
+                    copyMdBtn.disabled = false;
+                }
+            }
+        });
+
         this.contentElement.querySelectorAll('[data-export-option]').forEach((box) => {
             box.addEventListener('change', () => {
                 const val = box.checked ? 'true' : 'false';
@@ -367,22 +737,18 @@ export const tabsExportMethods = {
         });
 
         this.contentElement.querySelector('[data-export-apply]')?.addEventListener('click', async (e) => {
+            const applyBtn = e.currentTarget;
             const options = {};
             this.contentElement.querySelectorAll('[data-export-option]').forEach((box) => {
                 options[box.dataset.exportOption] = box.checked;
             });
-            const models = entries.map((entry, index) => ({
-                entry,
-                name: entry.original_path,
-                directory: entry.category,
-                url: (inputOf(index)?.value || '').trim()
-            }));
+            const models = this.collectExportModels(entries, inputOf);
 
-            e.target.disabled = true;
+            applyBtn.disabled = true;
             try {
                 await this.applyExport(models, options);
             } finally {
-                e.target.disabled = false;
+                applyBtn.disabled = false;
             }
         });
 
@@ -431,10 +797,20 @@ export const tabsExportMethods = {
                     if (sourceOf(index)) {
                         sourceOf(index).textContent = 'no public link';
                     }
+                    syncRowState(index);
                 }
             });
+            syncSummaryAndActions();
         } catch (error) {
             console.error('Model Resolver: link lookup failed:', error);
+            pending.forEach(({ index }) => {
+                const input = inputOf(index);
+                if (input && !input.value.trim()) {
+                    if (sourceOf(index)) sourceOf(index).textContent = 'lookup failed';
+                    syncRowState(index);
+                }
+            });
+            syncSummaryAndActions();
         } finally {
             entries.forEach((_, index) => {
                 if (inputOf(index)) inputOf(index).placeholder = 'Paste a download URL';
@@ -443,7 +819,7 @@ export const tabsExportMethods = {
     },
 
     async exportFindByHash(entry, button, onFound) {
-        const label = button.textContent;
+        const originalHtml = button.innerHTML;
         button.disabled = true;
         try {
             const data = this.fetchJson
@@ -462,9 +838,9 @@ export const tabsExportMethods = {
             }
 
             while (true) {
-                if (!button.isConnected) return;
+                if (!button.isConnected) return false;
                 await new Promise((resolve) => setTimeout(resolve, 800));
-                if (!button.isConnected) return;
+                if (!button.isConnected) return false;
                 const job = this.fetchJson
                     ? await this.fetchJson(`/model_resolver/export/hash/${data.job_id}`, { silent: true }, 'Poll export hash')
                     : await (await api.fetchApi(`/model_resolver/export/hash/${data.job_id}`)).json();
@@ -476,11 +852,11 @@ export const tabsExportMethods = {
                     if (job.result) {
                         onFound(job.result);
                         button.textContent = '✓ Found';
-                    } else {
-                        button.textContent = 'No match';
-                        button.title = `SHA-256 ${job.sha256} is not on HuggingFace, CivitAI or CivArchive`;
+                        return true;
                     }
-                    return;
+                    button.textContent = 'No match';
+                    button.title = `SHA-256 ${job.sha256} is not on HuggingFace, CivitAI or CivArchive`;
+                    return false;
                 } else {
                     throw new Error(job.error || 'Hashing failed');
                 }
@@ -488,8 +864,9 @@ export const tabsExportMethods = {
         } catch (error) {
             console.error('Model Resolver: find by hash failed:', error);
             this.showNotification('Find by hash failed: ' + error.message, 'error');
-            button.textContent = label;
+            button.innerHTML = originalHtml;
             button.disabled = false;
+            return false;
         }
     },
 
@@ -500,21 +877,7 @@ export const tabsExportMethods = {
         let markdown = '';
         if (options.note) {
             try {
-                const data = this.fetchJson
-                    ? await this.fetchJson('/model_resolver/export/markdown', {
-                        method: 'POST',
-                        body: JSON.stringify({
-                            models: models.map(({ name, url, directory }) => ({ name, url, directory }))
-                        })
-                    }, 'Build export markdown')
-                    : await (await api.fetchApi('/model_resolver/export/markdown', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            models: models.map(({ name, url, directory }) => ({ name, url, directory }))
-                        })
-                    })).json();
-                markdown = data.markdown;
+                markdown = await this.buildExportMarkdown(models);
             } catch (error) {
                 this.showNotification('Could not build the model links note: ' + error.message, 'error');
                 return;
