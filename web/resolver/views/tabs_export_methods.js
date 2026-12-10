@@ -561,24 +561,22 @@ export const tabsExportMethods = {
         let html = `
             <div class="mr-export-shell">
                 <div class="mr-export-toolbar">
-                    <div class="mr-export-toolbar-top">
-                        <div class="mr-export-title-block">
-                            <div class="mr-export-title">Workflow model links</div>
-                            <p class="mr-export-hint">
-                                Links are looked up automatically. Paste any missing URL, then apply to embed links into the open workflow.
-                            </p>
+                    <div class="mr-export-toolbar-left">
+                        <div class="mr-export-title-row">
+                            <span class="mr-export-title">Workflow model links</span>
+                            <span class="mr-tooltip-badge" data-tooltip="Links are looked up automatically. Paste any missing URL, then apply to embed links into the open workflow." aria-label="Export help">?</span>
                         </div>
-                        <div class="mr-export-summary" data-export-summary></div>
-                    </div>
-                    <div class="mr-export-toolbar-controls">
                         <div class="mr-export-filters" role="group" aria-label="Filter export models">
                             <button type="button" class="mr-btn-filter active" data-export-filter="all">
                                 All <span class="mr-export-filter-count" data-export-count-all>${entries.length}</span>
                             </button>
                             <button type="button" class="mr-btn-filter" data-export-filter="missing">
-                                Missing link <span class="mr-export-filter-count" data-export-count-missing>0</span>
+                                Missing <span class="mr-export-filter-count" data-export-count-missing>0</span>
                             </button>
                         </div>
+                    </div>
+                    <div class="mr-export-toolbar-right">
+                        <div class="mr-export-summary" data-export-summary></div>
                         <div class="mr-export-toolbar-actions">
                             <button type="button" class="mr-btn mr-btn-secondary mr-btn-sm" data-export-hash-all title="Hash local models that are missing a link and look them up">
                                 ${getSvgIcon('hash', 'currentColor', 'mr-export-btn-icon')}
