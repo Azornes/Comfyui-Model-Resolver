@@ -1,4 +1,5 @@
 import { api } from "../../../../../scripts/api.js";
+import { getSvgIcon } from "../../utils/icon_utils.js";
 import { escapeHtml, escapeJsString, getFilenameFromPath, pollBackgroundTask } from "./html_utils.js";
 import { syncElementAttributes, setTextIfChanged } from "./dom_patch_utils.js";
 
@@ -148,6 +149,68 @@ export const renderFormatMethods = {
                 <span class="mr-status-icon">${icon}</span>
                 <span class="mr-status-text">${message}</span>
                 ${extraHtml}
+            </div>
+        `;
+    },
+
+    /**
+     * Render a centered empty, loading, status, or error state card.
+     * @param {Object|string} options - Message string or state configuration
+     * @returns {string} HTML for the centered state card
+     */
+    renderEmptyState(options = {}) {
+        const config = typeof options === 'string'
+            ? { title: options }
+            : (options && typeof options === 'object' ? options : {});
+        const validTones = new Set(['muted', 'info', 'success', 'warning', 'error', 'loading']);
+        const isLoading = Boolean(config.loading) || config.tone === 'loading';
+        const tone = isLoading
+            ? 'loading'
+            : (validTones.has(config.tone) ? config.tone : 'muted');
+        const defaultIcons = {
+            muted: 'info',
+            info: 'info',
+            success: 'circleCheckBig',
+            warning: 'triangleAlert',
+            error: 'triangleAlert',
+        };
+        const iconName = config.icon || defaultIcons[tone] || 'info';
+        const escape = (value) => (typeof this?.escapeHtml === 'function' ? this.escapeHtml(value) : escapeHtml(value));
+        const titleText = String(config.title ?? '').trim();
+        const descriptionText = String(config.description ?? config.message ?? '').trim();
+        const compact = Boolean(config.compact);
+        const extraClass = String(config.extraClass || '').trim();
+        const roleAttr = config.role
+            ? ` role="${escape(String(config.role))}"`
+            : (tone === 'error' ? ' role="alert"' : '');
+        const classes = [
+            'mr-empty-state',
+            `mr-empty-state--${tone}`,
+            compact ? 'is-compact' : '',
+            extraClass,
+        ].filter(Boolean).join(' ');
+
+        const iconHtml = isLoading
+            ? '<span class="mr-empty-state-spinner" aria-hidden="true"></span>'
+            : `<span class="mr-empty-state-icon-glyph" aria-hidden="true">${getSvgIcon(iconName, 'currentColor')}</span>`;
+        const titleHtml = titleText
+            ? `<h3 class="mr-empty-state-title">${escape(titleText)}</h3>`
+            : '';
+        const descriptionHtml = descriptionText
+            ? `<p class="mr-empty-state-description">${escape(descriptionText)}</p>`
+            : '';
+        const actionsHtml = config.actionsHtml
+            ? `<div class="mr-empty-state-actions">${config.actionsHtml}</div>`
+            : '';
+
+        return `
+            <div class="${classes}"${roleAttr}>
+                <div class="mr-empty-state-card">
+                    <div class="mr-empty-state-icon">${iconHtml}</div>
+                    ${titleHtml}
+                    ${descriptionHtml}
+                    ${actionsHtml}
+                </div>
             </div>
         `;
     },

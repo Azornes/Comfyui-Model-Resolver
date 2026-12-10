@@ -1052,8 +1052,18 @@ export const imageMetadataMethods = {
             return;
         }
         if (state.error) {
+            const errorHtml = typeof this.renderEmptyState === 'function'
+                ? this.renderEmptyState({
+                    icon: 'triangleAlert',
+                    title: 'Failed to read metadata',
+                    description: state.error,
+                    tone: 'error',
+                    compact: true,
+                    role: 'alert',
+                })
+                : `<p class="mr-error-text">${this.escapeHtml(state.error)}</p>`;
             result.innerHTML = `
-                <p class="mr-error-text">${this.escapeHtml(state.error)}</p>
+                ${errorHtml}
                 ${this.renderMetadataPromptTransferPanel(state)}
                 ${this.renderMetadataTransferPanel(state)}
             `;
@@ -1153,10 +1163,18 @@ export const imageMetadataMethods = {
                 sectionId: 'models',
             });
         } else if (!metadata.workflow) {
-            modelContainer.innerHTML = this.renderStatusMessage(
-                'No supported ComfyUI workflow was found in this image.',
-                'info'
-            );
+            modelContainer.innerHTML = typeof this.renderEmptyState === 'function'
+                ? this.renderEmptyState({
+                    icon: 'fileQuestion',
+                    title: 'No embedded workflow found',
+                    description: 'No supported ComfyUI workflow was found in this image.',
+                    tone: 'info',
+                    compact: true,
+                })
+                : this.renderStatusMessage(
+                    'No supported ComfyUI workflow was found in this image.',
+                    'info'
+                );
         } else if (state.loadedModels) {
             this.displayLoadedModels(modelContainer, state.loadedModels, {
                 title: 'Referenced Models',
@@ -1166,10 +1184,18 @@ export const imageMetadataMethods = {
                 sectionId: 'models',
             });
         } else {
-            modelContainer.innerHTML = this.renderStatusMessage(
-                'No loaded model scan is available yet.',
-                'info'
-            );
+            modelContainer.innerHTML = typeof this.renderEmptyState === 'function'
+                ? this.renderEmptyState({
+                    icon: 'info',
+                    title: 'No model scan available',
+                    description: 'No loaded model scan is available yet.',
+                    tone: 'muted',
+                    compact: true,
+                })
+                : this.renderStatusMessage(
+                    'No loaded model scan is available yet.',
+                    'info'
+                );
         }
         this.bindTooltips?.(result);
     },

@@ -243,9 +243,26 @@ export const queueMethods = {
         }
     },
 
+    renderQueueEmptyState({ icon = 'info', title = '', subtitle = '' } = {}) {
+        const iconHtml = typeof getSvgIcon === 'function'
+            ? `<div class="mr-queue-empty-icon" aria-hidden="true">${getSvgIcon(icon, 'currentColor')}</div>`
+            : '';
+        const titleHtml = title
+            ? `<div class="mr-queue-empty-title">${this.escapeHtml(title)}</div>`
+            : '';
+        const subtitleHtml = subtitle
+            ? `<div class="mr-queue-empty-subtitle">${this.escapeHtml(subtitle)}</div>`
+            : '';
+        return `<div class="mr-queue-empty">${iconHtml}${titleHtml}${subtitleHtml}</div>`;
+    },
+
     renderQueuedSelections(list) {
         if (!list.length) {
-            this.queueList.innerHTML = '<div class="mr-queue-empty">No selections queued.</div>';
+            this.queueList.innerHTML = this.renderQueueEmptyState({
+                icon: 'circlePlus',
+                title: 'No selections queued',
+                subtitle: 'Select local matches or download sources to queue workflow updates.',
+            });
             return;
         }
 
@@ -1215,7 +1232,11 @@ export const queueMethods = {
         { wrap = true, showWorkflowAction = true, showWorkflowDetails = true } = {}
     ) {
         if (!downloads.length) {
-            return '<div class="mr-queue-empty">No active downloads.</div>';
+            return this.renderQueueEmptyState({
+                icon: 'download',
+                title: 'No active downloads',
+                subtitle: 'Queued and active model downloads will appear here.',
+            });
         }
 
         let html = wrap ? '<div class="mr-queue-items mr-download-queue-items">' : '';
@@ -1360,7 +1381,11 @@ export const queueMethods = {
 
     renderDownloadHistoryHtml(history = []) {
         if (!history.length) {
-            return '<div class="mr-queue-empty">No downloaded models in history yet.</div>';
+            return this.renderQueueEmptyState({
+                icon: 'archive',
+                title: 'No download history yet',
+                subtitle: 'Completed model downloads will be listed here.',
+            });
         }
 
         let html = '<div class="mr-download-history-toolbar"><button type="button" class="mr-btn mr-btn-secondary mr-btn-sm mr-download-history-clear">Clear History</button></div>';

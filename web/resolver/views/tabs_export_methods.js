@@ -326,6 +326,27 @@ export const tabsExportMethods = {
         return data?.markdown || '';
     },
 
+    renderExportEmptyState(options = {}) {
+        if (typeof this.renderEmptyState === 'function') {
+            return this.renderEmptyState(options);
+        }
+        const title = escapeHtml(options.title || '');
+        const description = escapeHtml(options.description || '');
+        const tone = options.tone || (options.loading ? 'loading' : 'muted');
+        const iconHtml = options.loading
+            ? '<span class="mr-empty-state-spinner" aria-hidden="true"></span>'
+            : `<span class="mr-empty-state-icon-glyph" aria-hidden="true">${getSvgIcon(options.icon || 'info', 'currentColor')}</span>`;
+        return `
+            <div class="mr-empty-state mr-empty-state--${escapeHtml(tone)}">
+                <div class="mr-empty-state-card">
+                    <div class="mr-empty-state-icon">${iconHtml}</div>
+                    ${title ? `<h3 class="mr-empty-state-title">${title}</h3>` : ''}
+                    ${description ? `<p class="mr-empty-state-description">${description}</p>` : ''}
+                </div>
+            </div>
+        `;
+    },
+
     async loadExportTab(workflow = null) {
         if (!this.contentElement) return;
 
@@ -335,7 +356,12 @@ export const tabsExportMethods = {
 
         workflow = workflow || this.getCurrentWorkflow();
         if (!workflow) {
-            this.contentElement.innerHTML = '<div class="mr-empty-state"><p>No workflow loaded. Please load a workflow first.</p></div>';
+            this.contentElement.innerHTML = this.renderExportEmptyState({
+                icon: 'workflow',
+                title: 'No workflow loaded',
+                description: 'Please load a workflow in ComfyUI first to inspect and export its model links.',
+                tone: 'muted'
+            });
             return;
         }
 
@@ -359,7 +385,12 @@ export const tabsExportMethods = {
 
         if (!loadedModelsData) {
             if (this.contentElement) {
-                this.contentElement.innerHTML = '<div class="mr-empty-state"><p>Scanning workflow models...</p></div>';
+                this.contentElement.innerHTML = this.renderExportEmptyState({
+                    loading: true,
+                    tone: 'loading',
+                    title: 'Scanning workflow models...',
+                    description: 'Collecting model references and saved download links.'
+                });
             }
             try {
                 loadedModelsData = this.fetchJson
@@ -513,7 +544,12 @@ export const tabsExportMethods = {
             || (a.original_path || '').localeCompare(b.original_path || ''));
 
         if (entries.length === 0) {
-            this.contentElement.innerHTML = '<div class="mr-empty-state"><p>No model references found in the current workflow.</p></div>';
+            this.contentElement.innerHTML = this.renderExportEmptyState({
+                icon: 'box',
+                title: 'No model references found',
+                description: 'No model references were found in the current workflow.',
+                tone: 'muted'
+            });
             return;
         }
 
@@ -670,7 +706,8 @@ export const tabsExportMethods = {
         }
 
         html += `
-                        <div class="mr-export-filter-empty" data-export-filter-empty style="display: none;">
+                        <div class="mr-export-filter-empty mr-empty-state--success" data-export-filter-empty style="display: none;">
+                            <div class="mr-empty-state-icon"><span class="mr-empty-state-icon-glyph" aria-hidden="true">${getSvgIcon('circleCheckBig', 'currentColor')}</span></div>
                             <p>All models in this workflow already have links.</p>
                             <button type="button" class="mr-btn mr-btn-secondary mr-btn-sm" data-export-show-all>Show all models</button>
                         </div>

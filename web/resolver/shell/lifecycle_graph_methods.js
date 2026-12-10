@@ -186,10 +186,18 @@ export const lifecycleGraphMethods = {
 
             if (!workflow) {
                 this._analysisProgressToken = null;
+                const noWorkflowHtml = typeof this.renderEmptyState === 'function'
+                    ? this.renderEmptyState({
+                        icon: 'workflow',
+                        title: 'No workflow loaded',
+                        description: 'Please load a workflow in ComfyUI first to check for missing models.',
+                        tone: 'muted'
+                    })
+                    : '<p>No workflow loaded. Please load a workflow first.</p>';
                 if (shouldRenderMissingModels()) {
-                    this.contentElement.innerHTML = '<p>No workflow loaded. Please load a workflow first.</p>';
+                    this.contentElement.innerHTML = noWorkflowHtml;
                 } else if (this.activeTab === 'missing' && this.contentElement) {
-                    this.contentElement.innerHTML = '<p>No workflow loaded. Please load a workflow first.</p>';
+                    this.contentElement.innerHTML = noWorkflowHtml;
                 }
                 return;
             }
@@ -316,19 +324,31 @@ export const lifecycleGraphMethods = {
                 )
             );
             if (showMissingError && this.contentElement) {
+                const rawErrorMessage = error?.message || String(error);
                 const escapedMessage = typeof this.escapeHtml === 'function'
                     ? this.escapeHtml(error?.message || String(error))
-                    : String(error?.message || error).replace(/[&<>"']/g, (ch) => ({
+                    : String(rawErrorMessage).replace(/[&<>"']/g, (ch) => ({
                         '&': '&amp;',
                         '<': '&lt;',
                         '>': '&gt;',
                         '"': '&quot;',
                         "'": '&#39;',
                     }[ch]));
-                this.contentElement.innerHTML = `
+                const retryBtnHtml = '<button id="mr-refresh-missing-analysis" type="button" class="mr-btn mr-btn-secondary">Retry</button>';
+                this.contentElement.innerHTML = typeof this.renderEmptyState === 'function'
+                    ? this.renderEmptyState({
+                        icon: 'triangleAlert',
+                        title: 'Failed to analyze workflow',
+                        description: `Error: ${rawErrorMessage}`,
+                        tone: 'error',
+                        role: 'alert',
+                        extraClass: 'mr-error-state',
+                        actionsHtml: retryBtnHtml
+                    })
+                    : `
                     <div class="mr-error-state" role="alert">
                         <p class="mr-error-text">Error: ${escapedMessage}</p>
-                        <button id="mr-refresh-missing-analysis" type="button" class="mr-btn mr-btn-secondary">Retry</button>
+                        ${retryBtnHtml}
                     </div>
                 `;
                 const retryBtn = this.contentElement.querySelector('#mr-refresh-missing-analysis');

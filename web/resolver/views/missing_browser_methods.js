@@ -796,6 +796,24 @@ export const missingBrowserMethods = {
             .find(row => row.dataset.missingKey === missingKey) || null;
     },
 
+    renderMissingDetailEmptyState(rawMissingCount = 0, hiddenResolvedCount = 0) {
+        const allResolvedHidden = rawMissingCount === 0 && hiddenResolvedCount > 0;
+        const message = allResolvedHidden
+            ? 'All missing models in this workflow are resolved. Check "Show resolved" to inspect them.'
+            : 'Select a missing model to inspect details.';
+        if (typeof this.renderEmptyState === 'function') {
+            return this.renderEmptyState({
+                icon: allResolvedHidden ? 'circleCheckBig' : 'info',
+                title: allResolvedHidden ? 'All missing models are resolved' : 'No missing model selected',
+                description: allResolvedHidden
+                    ? 'Check "Show resolved" below to inspect resolved models.'
+                    : 'Select a missing model from the list to inspect details.',
+                tone: allResolvedHidden ? 'success' : 'muted',
+            });
+        }
+        return this.renderStatusMessage(message, 'info');
+    },
+
     renderMissingModelsBrowser(missingModels, selectedKey, totalMissing, activeCount, hasAny100Match, options = {}) {
         const hiddenResolvedCount = Number(options.hiddenResolvedCount || 0);
         const hiddenAutoDownloadCount = Number(options.hiddenAutoDownloadCount || 0);
@@ -935,7 +953,7 @@ export const missingBrowserMethods = {
                 </section>
                 <div class="mr-missing-browser-splitter" role="separator" aria-orientation="vertical" aria-label="Resize missing model panes" tabindex="0"></div>
                 <section class="mr-missing-detail-pane" aria-label="Missing model details" data-missing-key="${this.escapeHtml(detailMissing ? this.getMissingModelKey(detailMissing) : '')}" data-original-path="${this.escapeHtml(detailMissing?.original_path || detailMissing?.name || '')}">
-                    ${detailMissing ? this.renderMissingModel(detailMissing, detailIndex) : this.renderStatusMessage(rawMissingCount === 0 && hiddenResolvedCount > 0 ? 'All missing models in this workflow are resolved. Check "Show resolved" to inspect them.' : 'Select a missing model to inspect details.', 'info')}
+                    ${detailMissing ? this.renderMissingModel(detailMissing, detailIndex) : this.renderMissingDetailEmptyState(rawMissingCount, hiddenResolvedCount)}
                 </section>
             </div>
         `;
@@ -2549,17 +2567,31 @@ export const missingBrowserMethods = {
 
         if (!hasAnyModelsToDisplay && activeCount === 0) {
             this.destroyMissingModelsVirtualizer(container);
-            container.innerHTML = this.renderStatusMessage('All models are available! No missing models found.', 'success');
+            container.innerHTML = typeof this.renderEmptyState === 'function'
+                ? this.renderEmptyState({
+                    icon: 'circleCheckBig',
+                    title: 'All models are available',
+                    description: 'No missing models were found in the current workflow.',
+                    tone: 'success',
+                })
+                : this.renderStatusMessage('All models are available! No missing models found.', 'success');
             return;
         }
 
         // If no missing models but downloads are active, show a waiting message
         if (rawMissingCount === 0 && activeCount > 0 && !resolvedModels.length) {
             this.destroyMissingModelsVirtualizer(container);
-            container.innerHTML = this.renderStatusMessage(
-                `${activeCount} download${activeCount > 1 ? 's' : ''} in progress. Local matches will refresh when complete.`,
-                'info'
-            );
+            container.innerHTML = typeof this.renderEmptyState === 'function'
+                ? this.renderEmptyState({
+                    icon: 'download',
+                    title: `${activeCount} download${activeCount > 1 ? 's' : ''} in progress`,
+                    description: 'Local matches will refresh automatically when downloads complete.',
+                    tone: 'info',
+                })
+                : this.renderStatusMessage(
+                    `${activeCount} download${activeCount > 1 ? 's' : ''} in progress. Local matches will refresh when complete.`,
+                    'info'
+                );
             return;
         }
 
@@ -2578,7 +2610,14 @@ export const missingBrowserMethods = {
                 && Boolean(container.querySelector('.mr-missing-browser'));
             if (!keepCurrentBrowser) {
                 this.destroyMissingModelsVirtualizer(container);
-                container.innerHTML = this.renderStatusMessage('Loading model folders...', 'info');
+                container.innerHTML = typeof this.renderEmptyState === 'function'
+                    ? this.renderEmptyState({
+                        loading: true,
+                        tone: 'loading',
+                        title: 'Loading model folders...',
+                        description: 'Preparing available destination directories.',
+                    })
+                    : this.renderStatusMessage('Loading model folders...', 'info');
             }
 
             const loaders = [];
@@ -2664,7 +2703,7 @@ export const missingBrowserMethods = {
             detailPane.dataset.originalPath = selectedMissing?.original_path || selectedMissing?.name || '';
             detailPane.innerHTML = selectedMissing
                 ? this.renderMissingModel(selectedMissing, detailIndex)
-                : this.renderStatusMessage(rawMissingCount === 0 && hiddenResolvedCount > 0 ? 'All missing models in this workflow are resolved. Check "Show resolved" to inspect them.' : 'Select a missing model to inspect details.', 'info');
+                : this.renderMissingDetailEmptyState(rawMissingCount, hiddenResolvedCount);
 
             if (selectedMissing) {
                 this.wireMissingModelDetail(container, selectedMissing, detailIndex);

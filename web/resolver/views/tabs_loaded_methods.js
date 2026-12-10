@@ -143,10 +143,18 @@ export const tabsLoadedMethods = {
         try {
             workflow = workflow || this.getCurrentWorkflow();
             if (!workflow) {
+                const noWorkflowHtml = typeof this.renderEmptyState === 'function'
+                    ? this.renderEmptyState({
+                        icon: 'workflow',
+                        title: 'No workflow loaded',
+                        description: 'Please load a workflow in ComfyUI first to view its loaded models.',
+                        tone: 'muted',
+                    })
+                    : '<p>No workflow loaded. Please load a workflow first.</p>';
                 if (shouldRenderLoadedModels()) {
-                    this.contentElement.innerHTML = '<p>No workflow loaded. Please load a workflow first.</p>';
+                    this.contentElement.innerHTML = noWorkflowHtml;
                 } else if (this.activeTab === 'loaded' && this.contentElement) {
-                    this.contentElement.innerHTML = '<p>No workflow loaded. Please load a workflow first.</p>';
+                    this.contentElement.innerHTML = noWorkflowHtml;
                 }
                 return;
             }
@@ -212,16 +220,26 @@ export const tabsLoadedMethods = {
 
         } catch (error) {
             console.error('Model Resolver: Error loading loaded models:', error);
-            const safeErrorMessage = this.escapeHtml(error?.message || String(error));
+            const rawErrorMessage = error?.message || String(error);
+            const safeErrorMessage = this.escapeHtml(rawErrorMessage);
+            const errorHtml = typeof this.renderEmptyState === 'function'
+                ? this.renderEmptyState({
+                    icon: 'triangleAlert',
+                    title: 'Failed to load workflow models',
+                    description: `Error: ${rawErrorMessage}`,
+                    tone: 'error',
+                    role: 'alert',
+                })
+                : `<p class="mr-error-text">Error: ${safeErrorMessage}</p>`;
             if (!preserveContent && shouldRenderLoadedModels()) {
-                this.contentElement.innerHTML = `<p class="mr-error-text">Error: ${safeErrorMessage}</p>`;
+                this.contentElement.innerHTML = errorHtml;
             } else if (
                 !preserveContent &&
                 !loadToken &&
                 this.activeTab === 'loaded' &&
                 this.contentElement
             ) {
-                this.contentElement.innerHTML = `<p class="mr-error-text">Error: ${safeErrorMessage}</p>`;
+                this.contentElement.innerHTML = errorHtml;
             }
         }
     },
@@ -387,7 +405,15 @@ export const tabsLoadedMethods = {
         const includeContextMenu = options.includeContextMenu !== false;
 
         if (total === 0) {
-            container.innerHTML = this.renderStatusMessage('No models found in workflow.', 'info');
+            container.innerHTML = typeof this.renderEmptyState === 'function'
+                ? this.renderEmptyState({
+                    icon: 'box',
+                    title: options.emptyTitle || 'No models found in workflow',
+                    description: options.emptyDescription || 'No model references were found in the current workflow.',
+                    tone: 'muted',
+                    compact: container !== this.contentElement,
+                })
+                : this.renderStatusMessage('No models found in workflow.', 'info');
             return;
         }
 
