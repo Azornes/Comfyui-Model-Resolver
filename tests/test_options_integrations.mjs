@@ -101,6 +101,42 @@ test('Options Integrations section renders adapter cards with GitHub links, supp
     assert.match(html, /Missing Models detection/);
     assert.match(html, /Row right-click opens H3 row menu\./);
     assert.doesNotMatch(html, /javascript:alert/);
+
+    const countEl = contentElement.querySelector('#mr-options-integrations-count');
+    assert.equal(countEl?.textContent, '(1/2 installed)');
+
+    const items = Array.from(contentElement.querySelectorAll('.mr-options-integration-item'));
+    assert.equal(items.length, 2);
+    const firstToggle = items[0].querySelector('.mr-options-integration-toggle');
+    const firstBody = items[0].querySelector('.mr-options-integration-body');
+    assert.equal(firstBody.hidden, true);
+    assert.equal(firstToggle.getAttribute('aria-expanded'), 'false');
+
+    firstToggle.click();
+    assert.equal(firstBody.hidden, false);
+    assert.equal(firstToggle.getAttribute('aria-expanded'), 'true');
+
+    const expandAllBtn = contentElement.querySelector('#mr-options-integrations-expand-all');
+    const filterInstalledBtn = contentElement.querySelector('#mr-options-integrations-filter-installed');
+    expandAllBtn.click();
+    assert.equal(items[1].querySelector('.mr-options-integration-body').hidden, false);
+    assert.equal(expandAllBtn.textContent, 'Collapse all');
+
+    expandAllBtn.click();
+    assert.equal(firstBody.hidden, true);
+    assert.equal(expandAllBtn.textContent, 'Expand all');
+
+    filterInstalledBtn.click();
+    assert.equal(items[0].hidden, false);
+    assert.equal(items[1].hidden, true);
+    assert.equal(filterInstalledBtn.getAttribute('aria-pressed'), 'true');
+
+    const cssText = fs.readFileSync(
+      path.resolve('web/css/resolver-main.css'),
+      'utf8'
+    );
+    assert.match(cssText, /\.mr-options-integration-body\[hidden\]\s*\{\s*display:\s*none;/);
+
     await new Promise(resolve => setTimeout(resolve, 10));
   } finally {
     globalThis.document = previousDocument;

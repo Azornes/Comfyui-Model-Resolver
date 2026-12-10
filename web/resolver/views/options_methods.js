@@ -945,8 +945,20 @@ export const optionsMethods = {
                                             </div>
                                         </div>
 
-                                        <div id="mr-options-integrations-list" class="mr-options-integrations-list">
-                                            <div class="mr-options-db-message">Loading custom node integrations...</div>
+                                        <div class="mr-options-integrations-block">
+                                            <div class="mr-options-integrations-toolbar">
+                                                <h5 class="mr-options-integrations-subhead">
+                                                    Supported Custom Nodes
+                                                    <span id="mr-options-integrations-count" class="mr-options-integrations-count"></span>
+                                                </h5>
+                                                <div class="mr-options-integrations-toolbar-actions">
+                                                    <button id="mr-options-integrations-filter-installed" type="button" class="mr-btn mr-btn-ghost mr-btn-sm" aria-pressed="false">Installed only</button>
+                                                    <button id="mr-options-integrations-expand-all" type="button" class="mr-btn mr-btn-ghost mr-btn-sm" aria-expanded="false">Expand all</button>
+                                                </div>
+                                            </div>
+                                            <div id="mr-options-integrations-list" class="mr-options-db-summary mr-options-integrations-list">
+                                                <div class="mr-options-db-message">Loading custom node integrations...</div>
+                                            </div>
                                         </div>
 
                                         <div class="mr-options-integrations-builtin">
@@ -1291,6 +1303,9 @@ export const optionsMethods = {
         const metadataBuildControls = this.contentElement.querySelector('#mr-options-metadata-build-controls');
         const metadataBuildStack = this.contentElement.querySelector('.mr-options-build-stack');
         const integrationsListEl = this.contentElement.querySelector('#mr-options-integrations-list');
+        const integrationsCountEl = this.contentElement.querySelector('#mr-options-integrations-count');
+        const integrationsFilterInstalledBtn = this.contentElement.querySelector('#mr-options-integrations-filter-installed');
+        const integrationsExpandAllBtn = this.contentElement.querySelector('#mr-options-integrations-expand-all');
         const requestNodeToggleBtn = this.contentElement.querySelector('#mr-options-request-node-toggle');
         const requestNodePanel = this.contentElement.querySelector('#mr-options-node-request-panel');
         const requestWorkflowNodeSelect = this.contentElement.querySelector('#mr-options-request-workflow-node');
@@ -3225,14 +3240,67 @@ export const optionsMethods = {
             });
         };
 
+        let integrationsInstalledOnly = false;
+        let allIntegrationsData = [];
+
+        const syncIntegrationsToolbar = () => {
+            if (!integrationsListEl) return;
+            const items = Array.from(integrationsListEl.querySelectorAll('.mr-options-integration-item'));
+            const visibleItems = items.filter(el => !el.hidden);
+            if (integrationsCountEl) {
+                const total = items.length;
+                const installedCount = items.filter(el => el.dataset.installed === 'true').length;
+                integrationsCountEl.textContent = total ? `(${installedCount}/${total} installed)` : '';
+            }
+            if (integrationsFilterInstalledBtn) {
+                integrationsFilterInstalledBtn.classList.toggle('is-active', integrationsInstalledOnly);
+                integrationsFilterInstalledBtn.setAttribute('aria-pressed', integrationsInstalledOnly ? 'true' : 'false');
+            }
+            if (integrationsExpandAllBtn) {
+                const anyCollapsed = visibleItems.some((el) => {
+                    const body = el.querySelector('.mr-options-integration-body');
+                    return body ? body.hidden : false;
+                });
+                const allExpanded = visibleItems.length > 0 && !anyCollapsed;
+                integrationsExpandAllBtn.setAttribute('aria-expanded', allExpanded ? 'true' : 'false');
+                integrationsExpandAllBtn.textContent = allExpanded ? 'Collapse all' : 'Expand all';
+                integrationsExpandAllBtn.disabled = visibleItems.length === 0;
+            }
+        };
+
+        const applyIntegrationsFilter = () => {
+            if (!integrationsListEl) return;
+            const items = Array.from(integrationsListEl.querySelectorAll('.mr-options-integration-item'));
+            let visibleCount = 0;
+            items.forEach((item) => {
+                const show = !integrationsInstalledOnly || item.dataset.installed === 'true';
+                item.hidden = !show;
+                if (show) visibleCount += 1;
+            });
+            const emptyFilterEl = integrationsListEl.querySelector('.mr-options-integrations-empty-filter');
+            if (visibleCount === 0 && items.length > 0) {
+                if (!emptyFilterEl) {
+                    const notice = document.createElement('div');
+                    notice.className = 'mr-options-db-message mr-options-integrations-empty-filter';
+                    notice.textContent = 'No supported custom node adapters detected in this installation.';
+                    integrationsListEl.appendChild(notice);
+                }
+            } else if (emptyFilterEl) {
+                emptyFilterEl.remove();
+            }
+            syncIntegrationsToolbar();
+        };
+
         const renderCustomNodeIntegrations = (integrations = []) => {
             if (!integrationsListEl) return;
-            if (!Array.isArray(integrations) || !integrations.length) {
+            allIntegrationsData = Array.isArray(integrations) ? integrations : [];
+            if (!allIntegrationsData.length) {
                 integrationsListEl.innerHTML = '<div class="mr-options-db-message">No dedicated custom node adapters reported.</div>';
+                syncIntegrationsToolbar();
                 return;
             }
             const esc = (value) => (typeof this.escapeHtml === 'function' ? this.escapeHtml(value) : escapeHtml(value));
-            integrationsListEl.innerHTML = integrations.map((item) => {
+            integrationsListEl.innerHTML = allIntegrationsData.map((item) => {
                 const displayName = esc(item.display_name || item.adapter_id || 'Custom Node');
                 const packageName = esc(item.package_name || '');
                 const summary = esc(item.summary || '');
@@ -3263,17 +3331,35 @@ export const optionsMethods = {
                     ? limitations.map(entry => `<li><span class="mr-options-integration-bullet is-limit" aria-hidden="true">${getSvgIcon('info')}</span><span>${esc(entry)}</span></li>`).join('')
                     : '<li class="is-empty"><span>No known integration limitations.</span></li>';
 
+                const metaParts = [];
+                if (nodeTypes.length) {
+                    metaParts.push(nodeTypes.slice(0, 3).join(', ') + (nodeTypes.length > 3 ? ` +${nodeTypes.length - 3}` : ''));
+                }
+                if (supports.length) {
+                    metaParts.push(`${supports.length} supported`);
+                }
+                if (limitations.length) {
+                    metaParts.push(`${limitations.length} ${limitations.length === 1 ? 'note' : 'notes'}`);
+                }
+                const metaLine = esc(metaParts.join(' · '));
+
                 return `
-                    <article class="mr-options-integration-card" data-adapter-id="${esc(item.adapter_id || '')}">
-                        <div class="mr-options-integration-card-head">
-                            <div class="mr-options-integration-title-wrap">
-                                <h5 class="mr-options-integration-title">${displayName}</h5>
-                                ${packageName ? `<span class="mr-options-integration-pkg">${packageName}</span>` : ''}
-                                <span class="mr-options-integration-status ${statusClass}">${esc(statusLabel)}</span>
-                            </div>
+                    <article class="mr-options-integration-item" data-adapter-id="${esc(item.adapter_id || '')}" data-installed="${isInstalled ? 'true' : 'false'}">
+                        <div class="mr-options-integration-row-head">
+                            <button type="button" class="mr-options-integration-toggle" aria-expanded="false">
+                                <span class="mr-options-collapse-chevron" aria-hidden="true">${getSvgIcon('chevronDown')}</span>
+                                <span class="mr-options-integration-row-main">
+                                    <span class="mr-options-integration-title-line">
+                                        <span class="mr-options-integration-title">${displayName}</span>
+                                        <span class="mr-options-integration-status ${statusClass}">${esc(statusLabel)}</span>
+                                        ${packageName ? `<span class="mr-options-integration-pkg">${packageName}</span>` : ''}
+                                    </span>
+                                    ${metaLine ? `<span class="mr-options-integration-meta">${metaLine}</span>` : ''}
+                                </span>
+                            </button>
                             ${repoUrl ? `<a class="mr-options-inline-link mr-options-integration-repo-link" href="${esc(repoUrl)}" target="_blank" rel="noopener noreferrer"><span>GitHub</span><span aria-hidden="true">${getSvgIcon('externalLink')}</span></a>` : ''}
                         </div>
-                        <div class="mr-options-integration-card-body">
+                        <div class="mr-options-integration-body" hidden>
                             ${summary ? `<p class="mr-options-integration-summary">${summary}</p>` : ''}
                             ${nodeBadgesHtml ? `<div class="mr-options-integration-nodes">${nodeBadgesHtml}</div>` : ''}
                             <div class="mr-options-integration-columns">
@@ -3290,6 +3376,20 @@ export const optionsMethods = {
                     </article>
                 `;
             }).join('');
+
+            integrationsListEl.querySelectorAll('.mr-options-integration-toggle').forEach((toggleBtn) => {
+                toggleBtn.addEventListener('click', () => {
+                    const itemEl = toggleBtn.closest('.mr-options-integration-item');
+                    const bodyEl = itemEl?.querySelector('.mr-options-integration-body');
+                    if (!bodyEl) return;
+                    const expand = bodyEl.hidden;
+                    bodyEl.hidden = !expand;
+                    toggleBtn.setAttribute('aria-expanded', expand ? 'true' : 'false');
+                    syncIntegrationsToolbar();
+                });
+            });
+
+            applyIntegrationsFilter();
         };
 
         const loadCustomNodeIntegrations = async () => {
@@ -3530,7 +3630,34 @@ export const optionsMethods = {
         const openRequestNodePanel = (open = true) => {
             if (!requestNodePanel) return;
             requestNodePanel.hidden = !open;
-            if (requestNodeToggleBtn) {
+            if (integrationsFilterInstalledBtn) {
+            integrationsFilterInstalledBtn.addEventListener('click', () => {
+                integrationsInstalledOnly = !integrationsInstalledOnly;
+                applyIntegrationsFilter();
+            });
+        }
+
+        if (integrationsExpandAllBtn) {
+            integrationsExpandAllBtn.addEventListener('click', () => {
+                if (!integrationsListEl) return;
+                const visibleItems = Array.from(
+                    integrationsListEl.querySelectorAll('.mr-options-integration-item')
+                ).filter(el => !el.hidden);
+                const shouldExpand = visibleItems.some((el) => {
+                    const body = el.querySelector('.mr-options-integration-body');
+                    return body ? body.hidden : false;
+                });
+                visibleItems.forEach((item) => {
+                    const toggleBtn = item.querySelector('.mr-options-integration-toggle');
+                    const bodyEl = item.querySelector('.mr-options-integration-body');
+                    if (bodyEl) bodyEl.hidden = !shouldExpand;
+                    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', shouldExpand ? 'true' : 'false');
+                });
+                syncIntegrationsToolbar();
+            });
+        }
+
+        if (requestNodeToggleBtn) {
                 requestNodeToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
                 requestNodeToggleBtn.classList.toggle('is-active', Boolean(open));
             }
@@ -4034,6 +4161,33 @@ export const optionsMethods = {
                 }
             });
         });
+
+        if (integrationsFilterInstalledBtn) {
+            integrationsFilterInstalledBtn.addEventListener('click', () => {
+                integrationsInstalledOnly = !integrationsInstalledOnly;
+                applyIntegrationsFilter();
+            });
+        }
+
+        if (integrationsExpandAllBtn) {
+            integrationsExpandAllBtn.addEventListener('click', () => {
+                if (!integrationsListEl) return;
+                const visibleItems = Array.from(
+                    integrationsListEl.querySelectorAll('.mr-options-integration-item')
+                ).filter(el => !el.hidden);
+                const shouldExpand = visibleItems.some((el) => {
+                    const body = el.querySelector('.mr-options-integration-body');
+                    return body ? body.hidden : false;
+                });
+                visibleItems.forEach((item) => {
+                    const toggleBtn = item.querySelector('.mr-options-integration-toggle');
+                    const bodyEl = item.querySelector('.mr-options-integration-body');
+                    if (bodyEl) bodyEl.hidden = !shouldExpand;
+                    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', shouldExpand ? 'true' : 'false');
+                });
+                syncIntegrationsToolbar();
+            });
+        }
 
         if (requestNodeToggleBtn) {
             requestNodeToggleBtn.addEventListener('click', () => {
