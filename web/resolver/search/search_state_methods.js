@@ -45,7 +45,8 @@ export const searchStateMethods = {
             lastAttemptFound: null,
             lastAttemptError: null,
             sourceProgress: {},
-            activeSearchRunId: null
+            activeSearchRunId: null,
+            isAddingCustomUrl: false
         };
     },
 

@@ -1,7 +1,9 @@
+import { h3LoraStackAdapter } from './h3_lora_stack.js';
 import { loraManagerAdapter } from './lora_manager.js';
 import { rgthreePowerLoraLoaderAdapter } from './rgthree_power_lora_loader.js';
 
 export const CUSTOM_NODE_MODEL_ADAPTERS = Object.freeze([
+    h3LoraStackAdapter,
     loraManagerAdapter,
     rgthreePowerLoraLoaderAdapter,
 ]);

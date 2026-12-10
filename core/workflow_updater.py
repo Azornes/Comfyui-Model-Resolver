@@ -6,10 +6,12 @@ Updates workflow JSON by replacing model paths in nodes.
 
 import os
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
 from .contracts import Resolution, ResolvedModel
 from .custom_nodes import update_custom_node_model_path
 from .log_system import create_module_logger
+from .network_utils import strip_secrets
 
 log = create_module_logger(__name__)
 from .path_utils import (
@@ -125,6 +127,45 @@ def get_base_directory_for_model(
     return None
 
 
+def _find_workflow_node(
+    workflow: Dict[str, Any],
+    resolution: Resolution,
+) -> Optional[Dict[str, Any]]:
+    """Locate the serialized node targeted by a Resolution (top-level or subgraph)."""
+    if not isinstance(workflow, dict):
+        return None
+
+    node_id = resolution.node_id
+    subgraph_id = resolution.subgraph_id
+    is_top_level = resolution.is_top_level
+
+    search_in_subgraph = False
+    if is_top_level is False:
+        search_in_subgraph = True
+    elif is_top_level is True:
+        search_in_subgraph = False
+    elif subgraph_id:
+        nodes = workflow.get("nodes", [])
+        if not any(str(n.get("id")) == str(node_id) for n in nodes):
+            search_in_subgraph = True
+
+    if search_in_subgraph:
+        definitions = workflow.get("definitions", {})
+        subgraphs = definitions.get("subgraphs", [])
+        for subgraph in subgraphs:
+            if subgraph.get("id") == subgraph_id:
+                for n in subgraph.get("nodes", []):
+                    if str(n.get("id")) == str(node_id):
+                        return n
+                return None
+    else:
+        for n in workflow.get("nodes", []):
+            if str(n.get("id")) == str(node_id):
+                return n
+
+    return None
+
+
 def update_model_path(workflow: Dict[str, Any], resolution: Resolution) -> bool:
     """
         Update a single model path in a workflow node, supporting both top-level and subgraph nodes.
@@ -142,7 +183,6 @@ def update_model_path(workflow: Dict[str, Any], resolution: Resolution) -> bool:
         log.warning(f"Invalid workflow resolution: {exc}")
         return False
 
-    node = None
     node_id = resolution.node_id
     widget_index = resolution.widget_index
     resolved_path = resolution.resolved_path or (
@@ -155,55 +195,7 @@ def update_model_path(workflow: Dict[str, Any], resolution: Resolution) -> bool:
     resolved_model_contract = resolution.resolved_model
     metadata = resolution.custom_node_metadata
 
-    # Determine if this is a top-level node or inside a subgraph definition
-    # - If is_top_level is True, it's a top-level node (even if it's a subgraph instance)
-    # - If is_top_level is False, it's inside a subgraph definition
-    # - If is_top_level is None and subgraph_id is set, check if node exists in top-level first
-    search_in_subgraph = False
-
-    if is_top_level is False:
-        # Explicitly inside a subgraph definition
-        search_in_subgraph = True
-    elif is_top_level is True:
-        # Explicitly a top-level node
-        search_in_subgraph = False
-    elif subgraph_id:
-        # Auto-detect: Check if node exists in top-level nodes first
-        # (Top-level subgraph instances have subgraph_id set but are in workflow.nodes)
-        nodes = workflow.get("nodes", [])
-        for n in nodes:
-            if str(n.get("id")) == str(node_id):
-                # Found in top-level - this is a subgraph instance node
-                search_in_subgraph = False
-                break
-        else:
-            # Not found in top-level - must be inside subgraph definition
-            search_in_subgraph = True
-    else:
-        # No subgraph_id - definitely top-level
-        search_in_subgraph = False
-
-    # Search for the node
-    if search_in_subgraph:
-        # Find in subgraph definition
-        definitions = workflow.get("definitions", {})
-        subgraphs = definitions.get("subgraphs", [])
-
-        for subgraph in subgraphs:
-            if subgraph.get("id") == subgraph_id:
-                subgraph_nodes = subgraph.get("nodes", [])
-                for n in subgraph_nodes:
-                    if str(n.get("id")) == str(node_id):
-                        node = n
-                        break
-                break
-    else:
-        # Find in top-level nodes
-        nodes = workflow.get("nodes", [])
-        for n in nodes:
-            if str(n.get("id")) == str(node_id):
-                node = n
-                break
+    node = _find_workflow_node(workflow, resolution)
 
     if not node:
         location = f"subgraph {subgraph_id}" if subgraph_id else "top-level"
@@ -327,4 +319,151 @@ def update_workflow_nodes(
             updated_count += 1
 
     log.info(f"Updated {updated_count} model paths in workflow")
+    return workflow
+
+
+def _clean_public_model_url(candidate: Any) -> str:
+    text = str(candidate or "").strip()
+    if not text:
+        return ""
+    try:
+        parsed = urlparse(text)
+    except ValueError:
+        return ""
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return ""
+    return strip_secrets(text)
+
+
+def _resolve_model_link_for_resolution(resolution: Resolution) -> str:
+    """Return a clean public download URL from resolution metadata or local sidecar."""
+    candidates: List[Any] = []
+    if resolution.resolved_model:
+        candidates.extend(
+            (
+                resolution.resolved_model.extra_value("download_url"),
+                resolution.resolved_model.extra_value("url"),
+            )
+        )
+    if resolution.reference:
+        candidates.extend(
+            (
+                resolution.reference.extra_value("download_url"),
+                resolution.reference.extra_value("workflow_url"),
+            )
+        )
+
+    for candidate in candidates:
+        cleaned = _clean_public_model_url(candidate)
+        if cleaned:
+            return cleaned
+
+    resolved_path = resolution.resolved_path or (
+        resolution.resolved_model.path if resolution.resolved_model else ""
+    )
+    if resolved_path and os.path.isfile(resolved_path):
+        try:
+            from .resolver import get_local_model_sidecar_info
+
+            sidecar = get_local_model_sidecar_info(
+                resolved_path,
+                model=resolution.resolved_model,
+            )
+            cleaned = _clean_public_model_url(sidecar.get("download_url"))
+            if cleaned:
+                return cleaned
+        except Exception as exc:
+            log.debug(f"Could not read sidecar link for {resolved_path}: {exc}")
+
+    return ""
+
+
+def sync_workflow_node_model_links(
+    workflow: Dict[str, Any],
+    resolutions: List[Resolution],
+) -> Dict[str, Any]:
+    """Update ``node.properties.models`` for resolved nodes when public links are known."""
+    if not isinstance(workflow, dict) or not resolutions:
+        return workflow
+
+    for resolution in resolutions:
+        try:
+            resolution.validate()
+        except ValueError:
+            continue
+
+        node = _find_workflow_node(workflow, resolution)
+        if not isinstance(node, dict):
+            continue
+
+        resolved_model = resolution.resolved_model
+        resolved_path = resolution.resolved_path or (
+            resolved_model.path if resolved_model else ""
+        )
+        effective_category = (
+            (resolved_model.category if resolved_model and resolved_model.category else "")
+            or resolution.category
+            or "checkpoints"
+        )
+        base_directory = resolution.base_directory
+        if not base_directory and resolved_model:
+            base_directory = get_base_directory_for_model(
+                resolved_model,
+                effective_category,
+            )
+
+        if os.path.isabs(resolved_path):
+            new_name = convert_to_relative_path(
+                resolved_path,
+                effective_category,
+                base_directory,
+            )
+        else:
+            new_name = resolved_path
+        if not new_name and resolved_model:
+            new_name = resolved_model.relative_path or resolved_model.filename
+
+        old_name = resolution.reference.original_path if resolution.reference else ""
+        url = _resolve_model_link_for_resolution(resolution)
+
+        properties = node.get("properties")
+        if not isinstance(properties, dict):
+            if not url:
+                continue
+            properties = {}
+            node["properties"] = properties
+
+        existing_models = properties.get("models")
+        models_list = (
+            [dict(item) for item in existing_models if isinstance(item, dict)]
+            if isinstance(existing_models, list)
+            else []
+        )
+
+        # Remove stale entries replaced by this resolution
+        if old_name and old_name != new_name:
+            models_list = [
+                item for item in models_list if item.get("name") != old_name
+            ]
+
+        if url and new_name:
+            entry = {
+                "name": new_name,
+                "url": url,
+                "directory": effective_category,
+            }
+            updated = False
+            for idx, item in enumerate(models_list):
+                if item.get("name") == new_name:
+                    models_list[idx] = {**item, **entry}
+                    updated = True
+                    break
+            if not updated:
+                models_list.append(entry)
+
+        if models_list:
+            properties["models"] = models_list
+        elif "models" in properties:
+            del properties["models"]
+
     return workflow

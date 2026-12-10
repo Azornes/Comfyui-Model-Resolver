@@ -2684,6 +2684,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    line-height: 1.2;
 }
 
 .mr-link-name-action-icon {
@@ -2724,9 +2725,23 @@
     transform: none;
 }
 
+.mr-link-name-action.mr-is-adding:disabled,
+#model-resolver-modal .mr-missing-detail-pane .mr-download-section .mr-link-name-action.mr-is-adding:disabled {
+    opacity: 0.82;
+    cursor: progress;
+}
+
 .mr-link-name-action .mr-btn-icon svg {
     width: 15px;
     height: 15px;
+}
+
+.mr-link-name-action.mr-is-adding .mr-link-name-action-icon,
+.mr-link-name-action .mr-btn-icon.mr-is-spinning,
+#model-resolver-modal .mr-link-name-action.mr-is-adding .mr-link-name-action-icon,
+#model-resolver-modal .mr-link-name-action .mr-btn-icon.mr-is-spinning {
+    animation: mr-refresh-spin 0.62s linear infinite;
+    transform-origin: center;
 }
 
 .mr-link-name-input-picker {
@@ -3339,6 +3354,11 @@
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
+}
+
+.mr-search-results-table th:has(.search-toggle-remove-btn) {
+    padding-top: var(--mr-spacing-2);
+    padding-bottom: var(--mr-spacing-2);
 }
 
 #model-resolver-modal .mr-missing-detail-pane .search-toggle-remove-btn[aria-pressed="true"],
@@ -4702,6 +4722,7 @@
     z-index: var(--mr-z-context-menu-popup, calc(var(--mr-z-context-menu) + 1));
     min-width: 160px;
     overflow: hidden;
+    user-select: none;
 }
 
 .mr-context-menu-item {
@@ -11806,6 +11827,11 @@ a.mr-image-preview-resource-name:hover {
     color: var(--mr-text-muted);
     font-size: var(--mr-font-xs);
     letter-spacing: 0.02em;
+}
+
+#model-resolver-modal .mr-missing-detail-pane .mr-search-results-table th:has(.search-toggle-remove-btn) {
+    padding-top: var(--mr-spacing-2);
+    padding-bottom: var(--mr-spacing-2);
 }
 
 #model-resolver-modal .mr-missing-detail-pane .mr-search-results-table td {

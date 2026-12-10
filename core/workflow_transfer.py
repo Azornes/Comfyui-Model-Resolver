@@ -10,6 +10,10 @@ from typing import Any, Dict, List, Optional
 
 from .contracts import ModelReference, Resolution, ResolvedModel
 from .custom_nodes import get_custom_node_resolution_metadata
+from .custom_nodes.h3_lora_stack import (
+    _dump_rows as _dump_h3_lora_rows,
+    _load_rows as _load_h3_lora_rows,
+)
 from .path_utils import get_filename_from_path
 from .type_utils import CATEGORY_MAP, normalize_category_token
 from .workflow import dynamic_widgets
@@ -22,6 +26,7 @@ _LORA_MANAGER_NODE_TYPES = {
     "Lora Stacker (LoraManager)",
 }
 _POWER_LORA_NODE_TYPE = "Power Lora Loader (rgthree)"
+_H3_LORA_STACK_NODE_TYPE = "H3VideoLoraStackForImage"
 _LORA_MODEL_WIDGET_TYPES = {
     "LoraLoader",
     "LoraLoaderModelOnly",
@@ -29,6 +34,7 @@ _LORA_MODEL_WIDGET_TYPES = {
     "LoraLoaderBypassModelOnly",
     "CreateHookLora",
     "CreateHookLoraModelOnly",
+    "H3VideoLoraForImage",
 }
 _LORA_STRENGTH_NAMES = {
     "strength",
@@ -325,6 +331,29 @@ def _set_lora_strength(
         _set_named_lora_strength(node, reference, strength)
         return True
 
+    if adapter_id == "h3-lora-stack" or node.get("type") == _H3_LORA_STACK_NODE_TYPE:
+        if not widgets_values:
+            return False
+        rows, stored_as_string = _load_h3_lora_rows(widgets_values[0])
+        if rows is None:
+            return False
+        target_identities = {
+            identity
+            for identity in (
+                _normalize_identity(reference.original_path),
+                _normalize_identity(fallback_identity),
+            )
+            if identity
+        }
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            if _normalize_identity(row.get("name")) in target_identities:
+                row["strength"] = strength
+                _set_h3_lora_stack_rows(node, rows, stored_as_string)
+                return True
+        return False
+
     adapter_id = reference.extra_value("custom_node_adapter")
     if adapter_id == "lora-manager" or node.get("type") in _LORA_MANAGER_NODE_TYPES:
         if len(widgets_values) <= 2 or not isinstance(widgets_values[2], list):
@@ -426,6 +455,29 @@ def _set_lora_active(
         return False
     value = widgets_values[widget_index]
     nested_key = reference.extra_value("nested_key")
+    if adapter_id == "h3-lora-stack" or node.get("type") == _H3_LORA_STACK_NODE_TYPE:
+        if not widgets_values:
+            return False
+        rows, stored_as_string = _load_h3_lora_rows(widgets_values[0])
+        if rows is None:
+            return False
+        target_identities = {
+            identity
+            for identity in (
+                _normalize_identity(reference.original_path),
+                _normalize_identity(fallback_identity),
+            )
+            if identity
+        }
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            if _normalize_identity(row.get("name")) in target_identities:
+                row["strength"] = strength
+                _set_h3_lora_stack_rows(node, rows, stored_as_string)
+                return True
+        return False
+
     adapter_id = reference.extra_value("custom_node_adapter")
 
     if nested_key == "lora" and isinstance(value, dict):
@@ -443,6 +495,29 @@ def _set_lora_active(
             if isinstance(named_value, dict):
                 named_value["on"] = active
         return True
+
+    if adapter_id == "h3-lora-stack" or node.get("type") == _H3_LORA_STACK_NODE_TYPE:
+        if not widgets_values:
+            return False
+        rows, stored_as_string = _load_h3_lora_rows(widgets_values[0])
+        if rows is None:
+            return False
+        target_identities = {
+            identity
+            for identity in (
+                _normalize_identity(reference.original_path),
+                _normalize_identity(fallback_identity),
+            )
+            if identity
+        }
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            if _normalize_identity(row.get("name")) in target_identities:
+                row["enabled"] = active
+                _set_h3_lora_stack_rows(node, rows, stored_as_string)
+                return True
+        return False
 
     if adapter_id != "lora-manager" and node.get("type") not in _LORA_MANAGER_NODE_TYPES:
         return False
@@ -526,6 +601,46 @@ def _insert_named_power_lora_values(
     named_values.update(
         entries[:insert_index] + additions + entries[insert_index:]
     )
+
+
+def _set_h3_lora_stack_rows(
+    node: Dict[str, Any],
+    rows: List[Dict[str, Any]],
+    stored_as_string: bool,
+) -> None:
+    widgets_values = node.get("widgets_values")
+    if not isinstance(widgets_values, list) or not widgets_values:
+        return
+    serialized = _dump_h3_lora_rows(rows) if stored_as_string else rows
+    widgets_values[0] = serialized
+    named_values = node.get("widgets_values_named")
+    if isinstance(named_values, dict) and "loras" in named_values:
+        named_values["loras"] = serialized if stored_as_string else deepcopy(rows)
+
+
+def _append_h3_lora_stack_models(
+    node: Dict[str, Any],
+    sources: Sequence[Mapping[str, Any]],
+) -> int:
+    widgets_values = node.get("widgets_values", [])
+    if not isinstance(widgets_values, list) or not widgets_values:
+        return 0
+    rows, stored_as_string = _load_h3_lora_rows(widgets_values[0])
+    if rows is None:
+        return 0
+    appended = 0
+    for source in sources:
+        source_strength = source.get("strength")
+        source_active = source.get("active")
+        rows.append({
+            "enabled": source_active if source_active is not None else True,
+            "name": str(source["path"]),
+            "strength": source_strength if source_strength is not None else 1.0,
+        })
+        appended += 1
+    if appended:
+        _set_h3_lora_stack_rows(node, rows, stored_as_string)
+    return appended
 
 
 def _append_lora_manager_models(
@@ -777,6 +892,24 @@ def transfer_models_to_workflow(
                     })
                 continue
 
+            if node_type == _H3_LORA_STACK_NODE_TYPE:
+                lora_sources = transfer_sources_by_category.get("loras", [])
+                appended = _append_h3_lora_stack_models(node, lora_sources)
+                if appended:
+                    updates.append({
+                        "node_id": scope_refs[0].node_id,
+                        "node_type": node_type,
+                        "category": "loras",
+                        "operation": "merge",
+                        "count": appended,
+                    })
+                elif lora_sources:
+                    skipped.append({
+                        "node_id": scope_refs[0].node_id,
+                        "reason": "This H3 Image LoRA Stack node has no appendable LoRA list",
+                    })
+                continue
+
             matching_source_categories = [
                 category
                 for category in refs_by_category
@@ -792,7 +925,7 @@ def transfer_models_to_workflow(
 
         if normalized_mode == "replace-add" and (
             node_type in _LORA_MANAGER_NODE_TYPES
-            or node_type == _POWER_LORA_NODE_TYPE
+            or node_type in {_POWER_LORA_NODE_TYPE, _H3_LORA_STACK_NODE_TYPE}
         ):
             lora_references = refs_by_category.get("loras", [])
             lora_sources = transfer_sources_by_category.get("loras", [])
@@ -816,18 +949,23 @@ def transfer_models_to_workflow(
                     })
                     continue
                 used_source_ids.add(id(source))
+                fallback_id = (
+                    str(source["path"])
+                    if node_type == _H3_LORA_STACK_NODE_TYPE
+                    else _lora_name(source)
+                )
                 if _set_lora_strength(
                     node,
                     reference,
                     source.get("strength"),
-                    fallback_identity=_lora_name(source),
+                    fallback_identity=fallback_id,
                 ):
                     strength_changed = True
                 if _set_lora_active(
                     node,
                     reference,
                     source.get("active"),
-                    fallback_identity=_lora_name(source),
+                    fallback_identity=fallback_id,
                 ):
                     active_state_changed = True
                 if node_type in _LORA_MANAGER_NODE_TYPES:
@@ -841,7 +979,7 @@ def transfer_models_to_workflow(
                     "operation": "replace",
                     "source": source["path"],
                 })
-                if reference.is_top_level is False:
+                if reference.is_top_level is False or node_type == _H3_LORA_STACK_NODE_TYPE:
                     requires_full_reload = True
 
             append_sources = [
@@ -863,6 +1001,22 @@ def transfer_models_to_workflow(
                     skipped.append({
                         "node_id": scope_refs[0].node_id,
                         "reason": "This LoRA Manager node has no appendable LoRA list",
+                    })
+            elif node_type == _H3_LORA_STACK_NODE_TYPE:
+                appended = _append_h3_lora_stack_models(node, append_sources)
+                if appended:
+                    requires_full_reload = True
+                    updates.append({
+                        "node_id": scope_refs[0].node_id,
+                        "node_type": node_type,
+                        "category": "loras",
+                        "operation": "replace-add",
+                        "count": appended,
+                    })
+                elif append_sources:
+                    skipped.append({
+                        "node_id": scope_refs[0].node_id,
+                        "reason": "This H3 Image LoRA Stack node has no appendable LoRA list",
                     })
             else:
                 appended = _append_power_lora_models(node, append_sources)
@@ -897,18 +1051,23 @@ def transfer_models_to_workflow(
                         "reason": "The selected workflow model slot could not be updated",
                     })
                     continue
+                fallback_id = (
+                    str(source["path"])
+                    if node_type == _H3_LORA_STACK_NODE_TYPE
+                    else _lora_name(source)
+                )
                 if _set_lora_strength(
                     node,
                     reference,
                     source.get("strength"),
-                    fallback_identity=_lora_name(source),
+                    fallback_identity=fallback_id,
                 ):
                     strength_changed = True
                 if _set_lora_active(
                     node,
                     reference,
                     source.get("active"),
-                    fallback_identity=_lora_name(source),
+                    fallback_identity=fallback_id,
                 ):
                     active_state_changed = True
                 if node_type in _LORA_MANAGER_NODE_TYPES:
@@ -922,7 +1081,7 @@ def transfer_models_to_workflow(
                     "operation": "replace",
                     "source": source["path"],
                 })
-                if reference.is_top_level is False:
+                if reference.is_top_level is False or node_type == _H3_LORA_STACK_NODE_TYPE:
                     requires_full_reload = True
 
     if strength_changed or active_state_changed:

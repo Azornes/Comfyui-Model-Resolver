@@ -1,6 +1,6 @@
 import { api } from "../../../../../scripts/api.js";
 import { getSvgIcon } from "../../utils/icon_utils.js";
-import { escapeHtml, escapeJsString, getFilenameFromPath, sanitizeDescriptionHtml, pollBackgroundTask, safeStorage, copyTextWithFeedback } from "../utils/html_utils.js";
+import { escapeHtml, escapeJsString, getFilenameFromPath, sanitizeDescriptionHtml, pollBackgroundTask, safeStorage, copyTextToClipboard, copyTextWithFeedback } from "../utils/html_utils.js";
 import { getModelCardUrl, getSourceKeyFromUrl } from "../utils/url_utils.js";
 import { extractComfyWorkflow } from "../utils/workflow_metadata.js";
 import { getSha256Field, normalizeSha256 } from "../utils/hash_utils.js";
@@ -29,14 +29,104 @@ export const modelInfoMethods = {
         }
     },
 
+    getContextMenuSelectedText(event = null, element = null) {
+        if (event?.type && event.type !== 'contextmenu') {
+            return '';
+        }
+
+        const doc = element?.ownerDocument
+            || event?.target?.ownerDocument
+            || (typeof document !== 'undefined' ? document : null);
+        const win = doc?.defaultView
+            || (typeof window !== 'undefined' ? window : null);
+
+        const isTextControl = (node) => {
+            if (!node || typeof node !== 'object') return false;
+            const tag = String(node.tagName || '').toUpperCase();
+            if (tag === 'TEXTAREA') return true;
+            if (tag !== 'INPUT') return false;
+            const type = String(node.type || 'text').toLowerCase();
+            return ![
+                'button',
+                'checkbox',
+                'color',
+                'file',
+                'hidden',
+                'image',
+                'radio',
+                'range',
+                'reset',
+                'submit',
+                'password',
+            ].includes(type);
+        };
+
+        const targetNode = event?.target || null;
+        if (isTextControl(targetNode) && (!element || element === targetNode || element.contains?.(targetNode))) {
+            const start = targetNode.selectionStart;
+            const end = targetNode.selectionEnd;
+            if (typeof start === 'number' && typeof end === 'number' && end > start) {
+                const controlSelection = String(targetNode.value || '').slice(start, end);
+                if (controlSelection.trim()) {
+                    return controlSelection;
+                }
+            }
+        }
+
+        const selection = win?.getSelection?.() || (typeof window !== 'undefined' ? window.getSelection?.() : null);
+        if (!selection || selection.isCollapsed || !selection.rangeCount) {
+            return '';
+        }
+
+        const selectedText = String(selection.toString() || '');
+        if (!selectedText.trim()) {
+            return '';
+        }
+
+        const range = typeof selection.getRangeAt === 'function' ? selection.getRangeAt(0) : null;
+        const scopeNode = (targetNode && (!element || element === targetNode || element.contains?.(targetNode)))
+            ? targetNode
+            : element;
+        if (scopeNode && range) {
+            if (typeof range.intersectsNode === 'function') {
+                try {
+                    if (!range.intersectsNode(scopeNode)) {
+                        return '';
+                    }
+                } catch {
+                    // Fall through to manual containment checks
+                }
+            } else {
+                const startNode = range.startContainer || selection.anchorNode;
+                const endNode = range.endContainer || selection.focusNode;
+                const intersects = Boolean(
+                    (startNode && (scopeNode === startNode || scopeNode.contains?.(startNode)))
+                    || (endNode && (scopeNode === endNode || scopeNode.contains?.(endNode)))
+                    || (startNode?.contains?.(scopeNode) && endNode?.contains?.(scopeNode))
+                );
+                if (!intersects) {
+                    return '';
+                }
+            }
+        }
+
+        return selectedText;
+    },
+
     /**
      * Show context menu at the specified position
      */
     showContextMenu(x, y, model) {
         if (!this.contextMenu) return;
 
+        const options = arguments[3] && typeof arguments[3] === 'object' ? arguments[3] : {};
         this.hideTooltip?.();
         this._contextMenuModel = model;
+        const selectedText = typeof options.selectedText === 'string'
+            ? options.selectedText
+            : (this.getContextMenuSelectedText?.(options.event, options.element) || '');
+        const showCopyText = Boolean(String(selectedText || '').trim());
+        this._contextMenuSelectedText = showCopyText ? String(selectedText) : '';
         const canShowMore = this.canShowSourceDetails(model);
         const sourceLink = this.getContextMenuSourceLink(this.getContextMenuSourceLookupModel(model));
         const showSourceLink = Boolean(sourceLink?.url);
@@ -47,16 +137,18 @@ export const modelInfoMethods = {
         const isDownloadHistoryContext = model?.context_scope === 'download_history';
         const isLoadedModelContext = model?.context_scope === 'loaded_model';
         const isWorkflowNodeContext = model?.context_scope === 'workflow_node';
+        const isOpenPageButtonContext = model?.context_scope === 'open_page_button';
         const isLocalModelContext = model?.context_scope === 'local_model' || model?.context_scope === 'local_match';
         const isFolderOnlyContext = isDownloadFolderContext || isDownloadRootContext;
         const isSourceModelContext = !isDownloadTableContext
             && !isFolderOnlyContext
             && !isDownloadQueueContext
             && !isDownloadHistoryContext
-            && !isWorkflowNodeContext;
+            && !isWorkflowNodeContext
+            && !isOpenPageButtonContext;
         const showSuggestSubfolder = this.canSuggestDownloadSubfolderFromContextMenu?.(model) || false;
         const hasLocalPath = Boolean(model?.open_path || model?.folder_path || model?.download_directory || model?.directory || model?.path || model?.resolved_path);
-        const showOpenFolder = !isDownloadTableContext && hasLocalPath;
+        const showOpenFolder = !isDownloadTableContext && !isOpenPageButtonContext && hasLocalPath;
         const showCompareHashes = (isLocalModelContext || isDownloadFolderContext)
             && hasLocalPath
             && Boolean(model?.missing_key || model?.missing_search_key);
@@ -67,11 +159,26 @@ export const modelInfoMethods = {
             && model?.node_id !== '';
         const showSwapModel = isLoadedModelContext || isWorkflowNodeContext;
         const showUseOnCanvas = Boolean(this.canUseModelOnCanvas?.(model));
+        const hasOtherMenuItems = Boolean(
+            isSourceModelContext
+            || canShowMore
+            || showUseOnCanvas
+            || showSuggestSubfolder
+            || showSourceLink
+            || showLocateNode
+            || showSwapModel
+            || showSwitchWorkflow
+            || showCompareHashes
+            || showOpenFolder
+        );
+        this.setContextMenuItemVisible('copyText', showCopyText);
+        this.setContextMenuDividerVisible('copy', showCopyText && hasOtherMenuItems);
         this.setContextMenuItemVisible('showInfo', isSourceModelContext);
         this.setContextMenuItemVisible('showMore', canShowMore);
         this.setContextMenuItemVisible('useOnCanvas', showUseOnCanvas);
         this.setContextMenuItemVisible('suggestSubfolder', showSuggestSubfolder);
         this.setContextMenuItemVisible('source', showSourceLink);
+        this.setContextMenuItemVisible('copyLink', showSourceLink);
         this.setContextMenuItemVisible('civitai', false);
         this.setContextMenuItemVisible('locateNode', showLocateNode);
         this.setContextMenuItemVisible('swapModel', showSwapModel);
@@ -116,6 +223,7 @@ export const modelInfoMethods = {
         if (!this.contextMenu) return;
         this.contextMenu.style.display = 'none';
         this._contextMenuModel = null;
+        this._contextMenuSelectedText = '';
     },
 
     /**
@@ -123,12 +231,20 @@ export const modelInfoMethods = {
      */
     handleContextMenuAction(action) {
         const model = this._contextMenuModel;
+        const selectedText = this._contextMenuSelectedText || '';
         this.hideContextMenu();
+
+        if (action === 'copyText') {
+            this.copySelectedContextMenuText?.(selectedText);
+            return;
+        }
 
         if (!model) return;
 
         if (action === 'source' || action === 'civitai') {
             this.openModelSourceLink(model);
+        } else if (action === 'copyLink') {
+            this.copyModelSourceLink(model);
         } else if (action === 'useOnCanvas') {
             this.useModelOnCanvas(model);
         } else if (action === 'openFolder') {
@@ -212,7 +328,7 @@ export const modelInfoMethods = {
 
     canUseModelOnCanvas(model) {
         if (!model) return false;
-        const isFolderOnlyContext = model?.context_scope === 'download_folder' || model?.context_scope === 'download_root';
+        const isFolderOnlyContext = model?.context_scope === 'download_folder' || model?.context_scope === 'download_root' || model?.context_scope === 'open_page_button';
         if (isFolderOnlyContext) return false;
         return Boolean(
             model.full_path || model.path || model.resolved_path || model.filename || model.name || model.original_path
@@ -338,6 +454,18 @@ export const modelInfoMethods = {
     },
 
     getContextMenuSourceLink(model = {}) {
+        if (model?.context_scope === 'open_page_button') {
+            const directUrl = String(model?.openUrl || model?.url || '').trim();
+            if (!directUrl) return null;
+            const sourceKey = getSourceKeyFromUrl(directUrl, { fallbackToText: true });
+            const config = this.getContextMenuSourceConfig(sourceKey);
+            return {
+                ...config,
+                url: directUrl,
+                menuLabel: sourceKey ? `Open in ${config.label}` : 'Open model page'
+            };
+        }
+
         const fallbackKey = this.getContextMenuSourceKey(model);
         const candidates = this.getContextMenuSourceUrlCandidates(model);
         const resolveCandidate = (candidate) => {
@@ -482,24 +610,49 @@ export const modelInfoMethods = {
         const isDownloadRootContext = model?.context_scope === 'download_root';
         const isDownloadQueueContext = model?.context_scope === 'download_queue';
         const isDownloadHistoryContext = model?.context_scope === 'download_history';
+        const isLoadedModelContext = model?.context_scope === 'loaded_model';
         const isWorkflowNodeContext = model?.context_scope === 'workflow_node';
+        const isOpenPageButtonContext = model?.context_scope === 'open_page_button';
         const isFolderOnlyContext = isDownloadFolderContext || isDownloadRootContext;
         const isSourceModelContext = !isDownloadTableContext
             && !isFolderOnlyContext
             && !isDownloadQueueContext
             && !isDownloadHistoryContext
-            && !isWorkflowNodeContext;
+            && !isWorkflowNodeContext
+            && !isOpenPageButtonContext;
         const showSuggestSubfolder = this.canSuggestDownloadSubfolderFromContextMenu?.(model) || false;
         const hasLocalPath = Boolean(model?.open_path || model?.folder_path || model?.download_directory || model?.directory || model?.path || model?.resolved_path);
-        const showOpenFolder = !isDownloadTableContext && hasLocalPath;
+        const showOpenFolder = !isDownloadTableContext && !isOpenPageButtonContext && hasLocalPath;
         const showCompareHashes = (model?.context_scope === 'local_model' || model?.context_scope === 'local_match' || isDownloadFolderContext)
             && hasLocalPath
             && Boolean(model?.missing_key || model?.missing_search_key);
         const showSwitchWorkflow = (isDownloadQueueContext || isDownloadHistoryContext) && Boolean(this.canSwitchToDownloadWorkflow?.(model));
+        const showLocateNode = (isLoadedModelContext || isWorkflowNodeContext)
+            && model?.node_id !== undefined
+            && model?.node_id !== null
+            && model?.node_id !== '';
+        const showSwapModel = isLoadedModelContext || isWorkflowNodeContext;
+        const showUseOnCanvas = Boolean(this.canUseModelOnCanvas?.(model));
         const showSourceLink = Boolean(sourceLink?.url);
+        const showCopyText = Boolean(String(this._contextMenuSelectedText || '').trim());
+        const hasOtherMenuItems = Boolean(
+            isSourceModelContext
+            || canShowMore
+            || showUseOnCanvas
+            || showSuggestSubfolder
+            || showSourceLink
+            || showLocateNode
+            || showSwapModel
+            || showSwitchWorkflow
+            || showCompareHashes
+            || showOpenFolder
+        );
 
+        this.setContextMenuItemVisible('copyText', showCopyText);
+        this.setContextMenuDividerVisible('copy', showCopyText && hasOtherMenuItems);
         this.setContextMenuItemVisible('suggestSubfolder', showSuggestSubfolder);
         this.setContextMenuItemVisible('source', showSourceLink);
+        this.setContextMenuItemVisible('copyLink', showSourceLink);
         this.setContextMenuItemVisible('civitai', false);
         this.setContextMenuDividerVisible('source', showSourceLink && (isSourceModelContext || canShowMore || showSuggestSubfolder));
         this.setContextMenuDividerVisible('workflow', showSwitchWorkflow && (isSourceModelContext || canShowMore || showSourceLink));
@@ -572,9 +725,9 @@ export const modelInfoMethods = {
                 || getSvgIcon('externalLink', 'currentColor', 'mr-context-menu-item-svg');
         }
         if (labelEl) {
-            labelEl.textContent = sourceLink?.label
+            labelEl.textContent = sourceLink?.menuLabel || (sourceLink?.label
                 ? `Open in ${sourceLink.label}`
-                : 'Open Source';
+                : 'Open Source');
         }
     },
 
@@ -939,7 +1092,45 @@ export const modelInfoMethods = {
             return;
         }
 
-        window.open(sourceLink.url, '_blank', 'noopener,noreferrer');
+        const opened = window.open(sourceLink.url, '_blank', 'noopener,noreferrer');
+        if (opened) {
+            opened.opener = null;
+        }
+    },
+
+    async copyModelSourceLink(model = {}) {
+        const sourceLink = this.getContextMenuSourceLink(this.getContextMenuSourceLookupModel(model));
+        const url = String(sourceLink?.url || model?.openUrl || model?.url || '').trim();
+        if (!url) {
+            this.showNotification?.('No model page link available to copy.', 'info');
+            return false;
+        }
+
+        const copied = await copyTextToClipboard(url);
+        if (copied) {
+            this.showNotification?.('Model page link copied to clipboard.', 'success');
+            return true;
+        }
+
+        this.showNotification?.('Failed to copy model page link to clipboard.', 'error');
+        return false;
+    },
+
+    async copySelectedContextMenuText(selectedText = '') {
+        const text = String(selectedText ?? '');
+        if (!text.trim()) {
+            this.showNotification?.('No selected text available to copy.', 'info');
+            return false;
+        }
+
+        const copied = await copyTextToClipboard(text);
+        if (copied) {
+            this.showNotification?.('Selected text copied to clipboard.', 'success');
+            return true;
+        }
+
+        this.showNotification?.('Failed to copy selected text to clipboard.', 'error');
+        return false;
     },
 
 

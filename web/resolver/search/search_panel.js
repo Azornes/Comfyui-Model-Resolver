@@ -477,20 +477,26 @@ export const searchPanelMethods = {
         return `${this.getSearchIconHtml()} <span class="mr-search-btn-text">${labelHtml}</span>`;
     },
 
-    renderCustomUrlButtonContent(text = 'Add') {
-        return `<span class="mr-btn-icon" aria-hidden="true">${getSvgIcon('link')}</span><span>${this.escapeHtml(text)}</span>`;
+    renderCustomUrlButtonContent(text = 'Add', { isSpinning = false } = {}) {
+        const iconClass = isSpinning
+            ? 'mr-btn-icon mr-refresh-spin-target mr-is-spinning'
+            : 'mr-btn-icon';
+        return `<span class="${iconClass}" aria-hidden="true">${getSvgIcon('link')}</span><span>${this.escapeHtml(text)}</span>`;
     },
 
     getLinkNameInputMode(state = {}) {
         return state?.inputMode === 'name' ? 'name' : 'link';
     },
 
-    renderLinkNameActionContent(mode = 'link', buttonText = 'Search Online') {
+    renderLinkNameActionContent(mode = 'link', buttonText = 'Search Online', { isSpinning = false } = {}) {
         const label = mode === 'name'
             ? this.getSearchButtonLabelLines(buttonText).join(' ')
             : String(buttonText || 'Add');
         const icon = mode === 'name' ? getSvgIcon('search') : getSvgIcon('link');
-        return `<span class="mr-btn-icon mr-link-name-action-icon" aria-hidden="true">${icon}</span><span class="mr-link-name-action-text">${this.escapeHtml(label)}</span>`;
+        const iconClass = isSpinning
+            ? 'mr-btn-icon mr-link-name-action-icon mr-refresh-spin-target mr-is-spinning'
+            : 'mr-btn-icon mr-link-name-action-icon';
+        return `<span class="${iconClass}" aria-hidden="true">${icon}</span><span class="mr-link-name-action-text">${this.escapeHtml(label)}</span>`;
     },
 
     renderLinkNameSwitchIcon(mode = 'link') {
@@ -531,21 +537,44 @@ export const searchPanelMethods = {
         if (label) label.textContent = mode === 'name' ? 'Name' : 'URL';
         const actionHeading = control.querySelector('.mr-link-name-action-heading');
         if (actionHeading) actionHeading.textContent = mode === 'name' ? 'Search' : 'Link';
+        const isAddingLink = mode === 'link' && Boolean(currentState.isAddingCustomUrl);
         if (input) {
             input.placeholder = mode === 'name' ? 'Model name or SHA-256...' : 'https://...';
             if (mode === 'name' && document.activeElement !== input) {
                 input.value = String(currentState.manualSearchQuery || '');
             }
+            input.disabled = isAddingLink;
             input.setAttribute('aria-label', mode === 'name' ? 'Model name or SHA-256 hash' : 'Model URL');
         }
         if (actionButton) {
             const buttonText = mode === 'link'
-                ? 'Add'
+                ? (isAddingLink ? 'Adding' : 'Add')
                 : (currentState.activeSearchRunId
                     ? 'Searching...'
                     : (this.hasRenderableSearchState?.(currentState) ? 'Search Again' : 'Search Online'));
-            actionButton.innerHTML = this.renderLinkNameActionContent(mode, buttonText);
-            actionButton.disabled = mode === 'name' && Boolean(currentState.activeSearchRunId);
+            const alreadySpinning = isAddingLink
+                && actionButton.classList?.contains?.('mr-is-adding')
+                && Boolean(actionButton.querySelector?.('.mr-is-spinning'));
+            if (!alreadySpinning) {
+                actionButton.innerHTML = this.renderLinkNameActionContent(mode, buttonText, { isSpinning: isAddingLink });
+            }
+            actionButton.disabled = mode === 'name'
+                ? Boolean(currentState.activeSearchRunId)
+                : isAddingLink;
+            actionButton.classList?.toggle?.('mr-is-adding', isAddingLink);
+            actionButton.classList?.toggle?.('mr-is-refreshing', isAddingLink);
+            if (isAddingLink) {
+                actionButton.setAttribute?.('aria-busy', 'true');
+                const spinTarget = actionButton.querySelector?.('.mr-refresh-spin-target') || actionButton.querySelector?.('svg');
+                const hasActiveAnimation = Boolean(spinTarget?.getAnimations?.().some(anim => anim.playState === 'running'));
+                if (!hasActiveAnimation) {
+                    this.startRefreshButtonAnimation?.(actionButton);
+                }
+            } else {
+                const spinTarget = actionButton.querySelector?.('.mr-refresh-spin-target') || actionButton.querySelector?.('svg');
+                spinTarget?.getAnimations?.().forEach(anim => anim.cancel());
+                actionButton.removeAttribute?.('aria-busy');
+            }
             actionButton.title = mode === 'name'
                 ? 'Search online for the model name'
                 : 'Add a model URL';
@@ -2171,16 +2200,23 @@ export const searchPanelMethods = {
         html += `</div>`;
         html += `</div>`;
         html += `</div>`;
+        const isAddingLink = inputMode === 'link' && Boolean(state.isAddingCustomUrl);
+        const actionDisabled = inputMode === 'name'
+            ? Boolean(state.activeSearchRunId)
+            : isAddingLink;
+        const actionButtonText = inputMode === 'link'
+            ? (isAddingLink ? 'Adding' : 'Add')
+            : buttonText;
         html += `<div id="${linkNameControlId}" class="mr-link-name-bar" data-mode="${inputMode}">`;
         html += `<div class="mr-link-name-action-picker">`;
         html += `<label class="mr-search-source-picker-label mr-link-name-action-heading" for="link-name-action-${missing.node_id}-${missing.widget_index}">${inputMode === 'name' ? 'Search' : 'Link'}</label>`;
-        html += `<button id="link-name-action-${missing.node_id}-${missing.widget_index}" class="mr-btn mr-btn-link mr-link-name-action" type="button" title="${inputMode === 'name' ? 'Search online for the model name' : 'Add a model URL'}">`;
-        html += this.renderLinkNameActionContent(inputMode, inputMode === 'link' ? 'Add' : buttonText);
+        html += `<button id="link-name-action-${missing.node_id}-${missing.widget_index}" class="mr-btn mr-btn-link mr-link-name-action${isAddingLink ? ' mr-is-adding mr-is-refreshing' : ''}" type="button"${actionDisabled ? ' disabled' : ''}${isAddingLink ? ' aria-busy="true"' : ''} title="${inputMode === 'name' ? 'Search online for the model name' : 'Add a model URL'}">`;
+        html += this.renderLinkNameActionContent(inputMode, actionButtonText, { isSpinning: isAddingLink });
         html += `</button>`;
         html += `</div>`;
         html += `<div class="mr-search-source-picker mr-link-name-input-picker">`;
         html += `<label class="mr-search-source-picker-label mr-link-name-input-label" for="${customUrlInputId}">${inputMode === 'name' ? 'Name' : 'URL'}</label>`;
-        html += `<input id="${customUrlInputId}" class="mr-download-target-input mr-custom-url-input mr-link-name-input" type="text" autocomplete="off" spellcheck="false" value="${this.escapeHtml(inputValue)}" placeholder="${inputMode === 'name' ? 'Search by model name...' : 'https://...'}" aria-label="${inputMode === 'name' ? 'Model name' : 'Model URL'}">`;
+        html += `<input id="${customUrlInputId}" class="mr-download-target-input mr-custom-url-input mr-link-name-input" type="text" autocomplete="off" spellcheck="false" value="${this.escapeHtml(inputValue)}" placeholder="${inputMode === 'name' ? 'Search by model name...' : 'https://...'}" aria-label="${inputMode === 'name' ? 'Model name' : 'Model URL'}"${isAddingLink ? ' disabled' : ''}>`;
         html += `</div>`;
         html += `<div class="mr-link-name-mode" role="group" aria-label="Input mode">`;
         html += `<label id="${linkNameControlId}-switch" class="mr-link-name-switch" aria-label="Input mode: ${inputMode === 'name' ? 'Name' : 'Link'}">`;

@@ -666,6 +666,7 @@ LEGACY_LORA_STRENGTH_NEXT_WIDGET_TYPES = {
     "LoraLoaderBypassModelOnly",
     "CreateHookLora",
     "CreateHookLoraModelOnly",
+    "H3VideoLoraForImage",
 }
 
 

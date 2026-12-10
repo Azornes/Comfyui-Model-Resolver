@@ -493,6 +493,15 @@ export const optionsMethods = {
                                         </label>
                                         <label class="mr-options-toggle-row">
                                             <div class="mr-options-toggle-copy">
+                                                <span class="mr-options-toggle-title">Write model links on Apply <span class="mr-tooltip-badge" data-tooltip="When enabled, applying a resolved or downloaded model in Missing Models writes its known public download link into node properties (and cleans up replaced stale links).">?</span></span>
+                                            </div>
+                                            <span class="mr-options-toggle-control">
+                                                <input id="mr-options-write-model-links-on-apply" class="mr-options-switch-input" type="checkbox" ${tokens.write_model_links_on_apply !== false ? 'checked' : ''}>
+                                                <span class="mr-options-switch"></span>
+                                            </span>
+                                        </label>
+                                        <label class="mr-options-toggle-row">
+                                            <div class="mr-options-toggle-copy">
                                                 <span class="mr-options-toggle-title">Embed opener node <span class="mr-tooltip-badge" data-tooltip="When enabled, saved workflows include a small Model Resolver node with an Open button, so ComfyUI-Manager can suggest installing this extension on other machines.">?</span></span>
                                             </div>
                                             <span class="mr-options-toggle-control">
@@ -1069,6 +1078,7 @@ export const optionsMethods = {
         const autoRefreshComfyModelsInput = this.contentElement.querySelector('#mr-options-auto-refresh-comfy-models');
         const autoOpenOnMissingInput = this.contentElement.querySelector('#mr-options-auto-open-on-missing');
         const workflowHashMetadataInput = this.contentElement.querySelector('#mr-options-workflow-hash-metadata');
+        const writeModelLinksOnApplyInput = this.contentElement.querySelector('#mr-options-write-model-links-on-apply');
         const workflowDependencyMarkerInput = this.contentElement.querySelector('#mr-options-workflow-dependency-marker');
         const nodeToolboxIconInput = this.contentElement.querySelector('#mr-options-node-toolbox-icon');
         const nodeContextMenuInput = this.contentElement.querySelector('#mr-options-node-context-menu');
@@ -1217,6 +1227,7 @@ export const optionsMethods = {
             autoRefreshComfyModelsInput,
             autoOpenOnMissingInput,
             workflowHashMetadataInput,
+            writeModelLinksOnApplyInput,
             workflowDependencyMarkerInput,
             nodeToolboxIconInput,
             nodeContextMenuInput,
@@ -3916,6 +3927,7 @@ export const optionsMethods = {
                     auto_refresh_comfy_models_after_apply: Boolean(autoRefreshComfyModelsInput?.checked),
                     auto_open_on_missing: Boolean(autoOpenOnMissingInput?.checked),
                     workflow_hash_metadata_enabled: Boolean(workflowHashMetadataInput?.checked),
+                    write_model_links_on_apply: Boolean(writeModelLinksOnApplyInput?.checked),
                     workflow_dependency_marker_enabled: Boolean(workflowDependencyMarkerInput?.checked),
                     node_toolbox_icon_enabled: Boolean(nodeToolboxIconInput?.checked),
                     node_context_menu_enabled: Boolean(nodeContextMenuInput?.checked),

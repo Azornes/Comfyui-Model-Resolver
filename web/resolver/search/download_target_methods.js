@@ -249,6 +249,7 @@ export const downloadTargetMethods = {
             LoraLoaderModelOnly: 'loras',
             LoraLoaderBypass: 'loras',
             LoraLoaderBypassModelOnly: 'loras',
+            H3VideoLoraForImage: 'loras',
             ControlNetLoader: 'controlnet',
             CLIPLoader: 'text_encoders',
             DualCLIPLoader: 'text_encoders',

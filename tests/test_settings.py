@@ -51,6 +51,14 @@ class SettingsTests(unittest.TestCase):
             ]
         )
 
+    def test_write_model_links_on_apply_defaults_to_enabled(self):
+        self.assertTrue(normalize_settings({})["write_model_links_on_apply"])
+        self.assertFalse(
+            normalize_settings({"write_model_links_on_apply": "false"})[
+                "write_model_links_on_apply"
+            ]
+        )
+
     def test_sanitize_folder_name(self):
         self.assertEqual(sanitize_folder_name("valid_name"), "valid_name")
         self.assertEqual(sanitize_folder_name("name/with\\slashes"), "name_with_slashes")

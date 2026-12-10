@@ -2879,6 +2879,124 @@ test('Missing Models browser reuses rows by key, slot, and index while removing 
   }
 });
 
+test('Missing Models detail pane refreshes on Apply even with closed combo list present', async () => {
+  const patchMissingModelsBrowserElement = eval(
+    `(${extractMethod(missingBrowserMethodsSource, 'patchMissingModelsBrowserElement')})`
+  );
+  const patchMissingModelRowElement = eval(
+    `(${extractMethod(missingBrowserMethodsSource, 'patchMissingModelRowElement')})`
+  );
+  const reconcileMissingModelRows = eval(
+    `(${extractMethod(missingBrowserMethodsSource, 'reconcileMissingModelRows')})`
+  );
+  const window = new Window();
+  const previousDocument = globalThis.document;
+  const container = window.document.createElement('div');
+  globalThis.document = window.document;
+
+  try {
+    container.innerHTML = `
+    <div class="mr-missing-browser">
+      <div class="mr-missing-list">
+        <div class="mr-missing-list-virtual-scroll">
+          <div class="mr-missing-list-virtual-rows">
+            <div class="mr-missing-list-row is-selected" data-missing-key="slot-lora" data-missing-index="0">old-lora.safetensors</div>
+          </div>
+        </div>
+      </div>
+      <section class="mr-missing-detail-pane" data-missing-key="slot-lora" data-original-path="old-lora.safetensors">
+        <span class="mr-card-title-primary">old-lora.safetensors</span>
+        <input id="combo-input-combo-1" class="mr-combo-input" type="text">
+        <div id="combo-list-combo-1" class="mr-combo-list"></div>
+      </section>
+    </div>
+    `;
+    const dialog = {
+      _wiredMissingModelRows: new Set(),
+      patchMissingModelRowElement,
+      reconcileMissingModelRows,
+    };
+
+    const nextHtml = `
+    <div class="mr-missing-browser">
+      <div class="mr-missing-list">
+        <div class="mr-missing-list-virtual-scroll">
+          <div class="mr-missing-list-virtual-rows">
+            <div class="mr-missing-list-row is-selected" data-missing-key="slot-lora" data-missing-index="0">new-lora.safetensors</div>
+          </div>
+        </div>
+      </div>
+      <section class="mr-missing-detail-pane" data-missing-key="slot-lora" data-original-path="style/new-lora.safetensors">
+        <span class="mr-card-title-primary">new-lora.safetensors</span>
+        <input id="combo-input-combo-1" class="mr-combo-input" type="text">
+        <div id="combo-list-combo-1" class="mr-combo-list"></div>
+      </section>
+    </div>
+    `;
+
+    // Closed .mr-combo-list (CSS display:none without [hidden]) must not block refresh
+    const patched = patchMissingModelsBrowserElement.call(dialog, container, nextHtml);
+    assert.equal(patched, true);
+    assert.equal(dialog._missingBrowserDetailPreserved, false);
+    const detail = container.querySelector('.mr-missing-detail-pane');
+    assert.equal(detail.dataset.originalPath, 'style/new-lora.safetensors');
+    assert.equal(detail.querySelector('.mr-card-title-primary').textContent, 'new-lora.safetensors');
+
+    // Open combo list for the same displayed model should preserve detail pane
+    const comboList = detail.querySelector('.mr-combo-list');
+    comboList.dataset.mlDropdownOpen = 'true';
+    comboList.style.display = 'block';
+    const preservedWhenOpen = patchMissingModelsBrowserElement.call(dialog, container, `
+    <div class="mr-missing-browser">
+      <div class="mr-missing-list">
+        <div class="mr-missing-list-virtual-scroll">
+          <div class="mr-missing-list-virtual-rows">
+            <div class="mr-missing-list-row is-selected" data-missing-key="slot-lora" data-missing-index="0">new-lora.safetensors</div>
+          </div>
+        </div>
+      </div>
+      <section class="mr-missing-detail-pane" data-missing-key="slot-lora" data-original-path="style/new-lora.safetensors">
+        <span class="mr-card-title-primary">new-lora.safetensors</span>
+        <input id="combo-input-combo-1" class="mr-combo-input" type="text">
+        <div id="combo-list-combo-1" class="mr-combo-list"></div>
+        <div class="mr-extra-marker">updated</div>
+      </section>
+    </div>
+    `);
+    assert.equal(preservedWhenOpen, true);
+    assert.equal(dialog._missingBrowserDetailPreserved, true);
+    assert.equal(detail.querySelector('.mr-extra-marker'), null);
+
+    // Model replacement updates detail pane even if an input inside it had focus
+    delete comboList.dataset.mlDropdownOpen;
+    comboList.style.display = 'none';
+    const comboInput = detail.querySelector('#combo-input-combo-1');
+    comboInput.focus();
+    const updatedAfterSwap = patchMissingModelsBrowserElement.call(dialog, container, `
+    <div class="mr-missing-browser">
+      <div class="mr-missing-list">
+        <div class="mr-missing-list-virtual-scroll">
+          <div class="mr-missing-list-virtual-rows">
+            <div class="mr-missing-list-row is-selected" data-missing-key="slot-lora" data-missing-index="0">third-lora.safetensors</div>
+          </div>
+        </div>
+      </div>
+      <section class="mr-missing-detail-pane" data-missing-key="slot-lora" data-original-path="style/third-lora.safetensors">
+        <span class="mr-card-title-primary">third-lora.safetensors</span>
+        <input id="combo-input-combo-1" class="mr-combo-input" type="text">
+        <div id="combo-list-combo-1" class="mr-combo-list"></div>
+      </section>
+    </div>
+    `);
+    assert.equal(updatedAfterSwap, true);
+    assert.equal(dialog._missingBrowserDetailPreserved, false);
+    assert.equal(detail.querySelector('.mr-card-title-primary').textContent, 'third-lora.safetensors');
+  } finally {
+    globalThis.document = previousDocument;
+    await window.happyDOM.close();
+  }
+});
+
 test('cached Missing Models refresh preserves browser geometry after linking a local match', () => {
   const refreshMissingModelsBrowserFromCache = eval(
     `(${extractMethod(missingBrowserMethodsSource, 'refreshMissingModelsBrowserFromCache')})`
@@ -9201,6 +9319,117 @@ test('displayLoadedModels replaces previous swap click handler instead of stacki
     /container\.removeEventListener\('click',\s*container\._mlSwapClickHandler\)/,
     'Expected displayLoadedModels to detach prior swap click handler before binding a new one'
   );
+});
+
+test('addCustomUrlResult toggles spinning adding state, preserves it across UI syncs, and restores on completion', async () => {
+  const methodStart = resolveDownloadMethodsSource.indexOf('async addCustomUrlResult(');
+  const methodEnd = resolveDownloadMethodsSource.indexOf('\n    },', methodStart);
+  const addCustomUrlResult = eval(`(${resolveDownloadMethodsSource.slice(methodStart, methodEnd + 6).replace('async addCustomUrlResult', 'async function addCustomUrlResult')})`);
+  const renderLinkNameActionContent = eval(`(${extractMethod(searchPanelMethodsSource, 'renderLinkNameActionContent')})`);
+  const syncLinkNameActionUi = eval(`(${extractMethod(searchPanelMethodsSource, 'syncLinkNameActionUi')})`);
+  const getLinkNameInputMode = eval(`(${extractMethod(searchPanelMethodsSource, 'getLinkNameInputMode')})`);
+  const renderLinkNameSwitchIcon = eval(`(${extractMethod(searchPanelMethodsSource, 'renderLinkNameSwitchIcon')})`);
+
+  const window = new Window();
+  const root = window.document.createElement('div');
+  window.document.body.append(root);
+  root.innerHTML = `
+    <div id="link-name-control-4-0" class="mr-link-name-bar" data-mode="link">
+      <button id="link-name-action-4-0" class="mr-btn mr-btn-link mr-link-name-action" type="button"></button>
+      <input id="custom-url-4-0" class="mr-link-name-input" type="text" value="https://civitai.com/models/123" />
+    </div>
+  `;
+  const addBtn = root.querySelector('#link-name-action-4-0');
+  const input = root.querySelector('#custom-url-4-0');
+  const missing = { node_id: 4, widget_index: 0, original_path: 'model.safetensors' };
+  const state = { inputMode: 'link', results: { custom: [] } };
+
+  let resolveFetch = null;
+  let fetchCalls = 0;
+  let animStarts = 0;
+  let animCancels = 0;
+  const dialog = {
+    contentElement: root,
+    getWorkflowScopedQueueKey: () => 'workflow',
+    getSearchStateForWorkflow: () => state,
+    getStoredTokens: () => ({}),
+    getFilenameFromPath: value => value,
+    escapeHtml: value => String(value),
+    getSearchButtonLabelLines: text => [String(text)],
+    getLinkNameInputMode,
+    renderLinkNameActionContent,
+    renderLinkNameSwitchIcon,
+    syncLinkNameActionUi,
+    startRefreshButtonAnimation(button) {
+      const target = button?.querySelector?.('.mr-refresh-spin-target') || button?.querySelector?.('svg');
+      if (!target) return null;
+      animStarts += 1;
+      target.getAnimations = () => [{ playState: 'running', cancel() { animCancels += 1; } }];
+      return {
+        cancel() {
+          animCancels += 1;
+        },
+      };
+    },
+    fetchJson: () => {
+      fetchCalls += 1;
+      return new Promise(resolve => {
+        resolveFetch = resolve;
+      });
+    },
+    getSearchResultSignature: result => String(result.version_id),
+    persistSearchStateForWorkflow() {},
+    refreshSearchUiForMissing() {},
+  };
+
+  addBtn.innerHTML = dialog.renderLinkNameActionContent('link', 'Add');
+
+  const pendingAdd = addCustomUrlResult.call(dialog, missing, input, addBtn);
+  assert.equal(fetchCalls, 1);
+  assert.equal(animStarts, 1);
+  assert.equal(state.isAddingCustomUrl, true);
+  assert.equal(addBtn.disabled, true);
+  assert.equal(input.disabled, true);
+  assert.equal(addBtn.classList.contains('mr-is-adding'), true);
+  assert.equal(addBtn.classList.contains('mr-is-refreshing'), true);
+  assert.equal(addBtn.getAttribute('aria-busy'), 'true');
+  assert.match(addBtn.innerHTML, /mr-refresh-spin-target/);
+  assert.match(addBtn.innerHTML, /mr-is-spinning/);
+  assert.match(addBtn.innerHTML, /Adding/);
+
+  // Re-syncing UI while request is in flight must preserve busy/spinning state and live spin target.
+  const liveSpinTarget = addBtn.querySelector('.mr-refresh-spin-target');
+  dialog.syncLinkNameActionUi(missing, root, state);
+  assert.equal(addBtn.querySelector('.mr-refresh-spin-target'), liveSpinTarget);
+  assert.equal(animStarts, 1);
+  assert.equal(addBtn.disabled, true);
+  assert.equal(input.disabled, true);
+  assert.equal(addBtn.classList.contains('mr-is-adding'), true);
+  assert.equal(addBtn.classList.contains('mr-is-refreshing'), true);
+  assert.match(addBtn.innerHTML, /mr-is-spinning/);
+  assert.match(addBtn.innerHTML, /Adding/);
+
+  // Duplicate submission while adding must be ignored.
+  await addCustomUrlResult.call(dialog, missing, input, addBtn);
+  assert.equal(fetchCalls, 1);
+
+  resolveFetch({
+    result: { source: 'civitai', version_id: 42, filename: 'model.safetensors' },
+  });
+  await pendingAdd;
+
+  assert.equal(animCancels, 1);
+  assert.equal(state.isAddingCustomUrl, false);
+  assert.equal(addBtn.disabled, false);
+  assert.equal(input.disabled, false);
+  assert.equal(addBtn.classList.contains('mr-is-adding'), false);
+  assert.equal(addBtn.classList.contains('mr-is-refreshing'), false);
+  assert.equal(addBtn.getAttribute('aria-busy'), null);
+  assert.doesNotMatch(addBtn.innerHTML, /mr-is-spinning/);
+  assert.match(addBtn.innerHTML, /Add/);
+  assert.doesNotMatch(addBtn.innerHTML, /Adding/);
+
+  await window.happyDOM.close();
 });
 
 

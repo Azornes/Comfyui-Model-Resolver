@@ -24,6 +24,7 @@ NODE_TYPE_MODEL_WIDGET_CATEGORIES = {
     "LoraLoaderModelOnly": {0: "loras"},
     "LoraLoaderBypass": {0: "loras"},
     "LoraLoaderBypassModelOnly": {0: "loras"},
+    "H3VideoLoraForImage": {0: "loras"},
     "CreateHookLora": {0: "loras"},
     "CreateHookLoraModelOnly": {0: "loras"},
     "CreateHookModelAsLora": {0: "checkpoints"},

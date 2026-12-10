@@ -37,6 +37,49 @@ export const tabsExportMethods = {
         return results;
     },
 
+    getExportEntrySha256(entry, workflow = null) {
+        const direct = String(entry?.workflow_sha256 || entry?.sha256 || '').trim().toLowerCase();
+        if (direct) return direct;
+
+        const originalPath = String(entry?.original_path || entry?.name || entry?.filename || '').trim();
+        const normalizedPath = originalPath.replace(/\\/g, '/');
+        const basename = normalizedPath.split('/').pop() || normalizedPath;
+        const candidates = [originalPath, normalizedPath, basename].filter(Boolean);
+
+        const hashOwner = typeof window !== 'undefined' ? window.__ModelResolverWorkflowHashMetadataOwner : null;
+        const cache = this.workflowHashMetadataCache || hashOwner?.workflowHashMetadataCache;
+        if (cache && typeof cache === 'object') {
+            for (const candidate of candidates) {
+                const hit = cache.by_path?.[candidate];
+                const sha = String(hit?.sha256 || '').trim().toLowerCase();
+                if (sha) return sha;
+            }
+            if (Array.isArray(cache.models)) {
+                const match = cache.models.find((m) => candidates.includes(String(m?.path || '').trim())
+                    || candidates.includes(String(m?.filename || '').trim()));
+                const sha = String(match?.sha256 || '').trim().toLowerCase();
+                if (sha) return sha;
+            }
+        }
+
+        const embedded = workflow?.extra?.model_resolver_hashes;
+        if (embedded && typeof embedded === 'object') {
+            for (const candidate of candidates) {
+                const hit = embedded.by_path?.[candidate];
+                const sha = String(hit?.sha256 || '').trim().toLowerCase();
+                if (sha) return sha;
+            }
+            if (Array.isArray(embedded.models)) {
+                const match = embedded.models.find((m) => candidates.includes(String(m?.path || '').trim())
+                    || candidates.includes(String(m?.filename || '').trim()));
+                const sha = String(match?.sha256 || '').trim().toLowerCase();
+                if (sha) return sha;
+            }
+        }
+
+        return '';
+    },
+
     formatExportFilename(pathValue, maxLength = 60) {
         const full = String(pathValue || '').replace(/\\/g, '/');
         if (full.length <= maxLength) return { display: full, full };
@@ -136,9 +179,14 @@ export const tabsExportMethods = {
                     const existingRefs = existing.all_node_refs || [existing];
                     const newRefs = item.all_node_refs || [item];
                     existing.all_node_refs = [...existingRefs, ...newRefs];
-                    if (!existing.full_path && fullPath) {
-                        existing.full_path = fullPath;
-                    }
+                    if (!existing.full_path && fullPath) existing.full_path = fullPath;
+                    if (!existing.workflow_url && item.workflow_url) existing.workflow_url = item.workflow_url;
+                    if (!existing.workflow_sha256 && item.workflow_sha256) existing.workflow_sha256 = item.workflow_sha256;
+                    if (!existing.sha256 && item.sha256) existing.sha256 = item.sha256;
+                    if (!existing.download_url && item.download_url) existing.download_url = item.download_url;
+                    if (!existing.source_url && item.source_url) existing.source_url = item.source_url;
+                    if (!existing.source && item.source) existing.source = item.source;
+                    if (!existing.url_source && item.url_source) existing.url_source = item.url_source;
                 }
                 continue;
             }
@@ -174,6 +222,12 @@ export const tabsExportMethods = {
             civarchive: 'CivArchive',
             civitai_hash: 'CivitAI · hash',
             hf_hash: 'HuggingFace · hash',
+            civitai_metadata: 'CivitAI · saved metadata',
+            huggingface_metadata: 'HuggingFace · saved metadata',
+            civarchive_metadata: 'CivArchive · saved metadata',
+            model_list_metadata: 'ComfyUI-Manager · saved metadata',
+            popular_metadata: 'curated list · saved metadata',
+            saved_metadata: 'saved metadata',
             manual: 'entered by you'
         };
 
@@ -329,29 +383,22 @@ export const tabsExportMethods = {
         }
 
         try {
+            const lookupModels = pending.map(({ entry }) => ({
+                filename: entry.original_path,
+                category: entry.category,
+                existing_url: entry.workflow_url || '',
+                sha256: this.getExportEntrySha256(entry, workflow),
+                full_path: entry.full_path || ''
+            }));
             const result = this.fetchJson
                 ? await this.fetchJson('/model_resolver/export/lookup', {
                     method: 'POST',
-                    body: JSON.stringify({
-                        models: pending.map(({ entry }) => ({
-                            filename: entry.original_path,
-                            category: entry.category,
-                            existing_url: entry.workflow_url || '',
-                            sha256: entry.workflow_sha256 || entry.sha256 || ''
-                        }))
-                    })
+                    body: JSON.stringify({ models: lookupModels })
                 }, 'Export link lookup')
                 : await (await api.fetchApi('/model_resolver/export/lookup', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        models: pending.map(({ entry }) => ({
-                            filename: entry.original_path,
-                            category: entry.category,
-                            existing_url: entry.workflow_url || '',
-                            sha256: entry.workflow_sha256 || entry.sha256 || ''
-                        }))
-                    })
+                    body: JSON.stringify({ models: lookupModels })
                 })).json();
 
             if (this.activeTab !== 'export' || !this.contentElement?.isConnected) return;
@@ -491,6 +538,29 @@ export const tabsExportMethods = {
 
             if (options.properties) {
                 let written = 0;
+                const activeNamesByNode = new Map();
+                for (const { entry, name } of models) {
+                    for (const ref of (entry.all_node_refs || [entry])) {
+                        for (const node of this.findLiveNodes(ref)) {
+                            if (!activeNamesByNode.has(node)) {
+                                activeNamesByNode.set(node, new Set());
+                            }
+                            if (name) activeNamesByNode.get(node).add(name);
+                        }
+                    }
+                }
+                for (const [node, activeNames] of activeNamesByNode.entries()) {
+                    if (!Array.isArray(node.properties?.models)) continue;
+                    const cleaned = node.properties.models.filter((m) => m?.name && activeNames.has(m.name));
+                    if (cleaned.length !== node.properties.models.length) {
+                        if (cleaned.length > 0) {
+                            node.properties.models = cleaned;
+                        } else {
+                            delete node.properties.models;
+                        }
+                        written++;
+                    }
+                }
                 for (const { entry, name, directory, url } of models) {
                     for (const ref of (entry.all_node_refs || [entry])) {
                         for (const node of this.findLiveNodes(ref)) {

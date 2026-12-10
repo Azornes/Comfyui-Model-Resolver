@@ -34,6 +34,7 @@ export function createFloatingTreePicker({
         if (!listEl) return;
         cleanup();
         listEl.style.display = 'none';
+        delete listEl.dataset.mlDropdownOpen;
         if (typeof onHide === 'function') onHide();
     };
 
@@ -139,6 +140,7 @@ export function createFloatingTreePicker({
         if (!listEl) return;
         portal();
         listEl.style.display = 'block';
+        listEl.dataset.mlDropdownOpen = 'true';
         position();
         bindPositioning();
         requestAnimationFrame(position);

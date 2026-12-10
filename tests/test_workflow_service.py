@@ -435,3 +435,68 @@ async def test_workflow_progress_route_delegates_analysis_tracker():
             "total": 0,
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_workflow_resolution_route_syncs_model_links_when_enabled():
+    updated = {"nodes": [{"id": 1, "widgets_values": ["resolved.safetensors"]}]}
+    handlers, _ = _build_routes(
+        {"apply_resolution": MagicMock(return_value=updated)}
+    )
+    response = await handlers[("POST", "/model_resolver/resolve")](
+        _request(
+            {
+                "workflow": {"nodes": []},
+                "write_model_links": True,
+                "resolutions": [
+                    {
+                        "node_id": 1,
+                        "widget_index": 0,
+                        "original_path": "old.safetensors",
+                        "resolved_path": "resolved.safetensors",
+                        "category": "checkpoints",
+                        "download_url": "https://huggingface.co/org/repo/resolve/main/resolved.safetensors?token=secret",
+                    }
+                ],
+            }
+        )
+    )
+
+    assert response.status == 200
+    body = json.loads(response.text)
+    assert body["workflow"]["nodes"][0]["properties"]["models"] == [
+        {
+            "name": "resolved.safetensors",
+            "url": "https://huggingface.co/org/repo/resolve/main/resolved.safetensors",
+            "directory": "checkpoints",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_workflow_resolution_route_skips_model_links_when_disabled():
+    updated = {"nodes": [{"id": 1, "widgets_values": ["resolved.safetensors"]}]}
+    handlers, _ = _build_routes(
+        {"apply_resolution": MagicMock(return_value=updated)}
+    )
+    response = await handlers[("POST", "/model_resolver/resolve")](
+        _request(
+            {
+                "workflow": {"nodes": []},
+                "write_model_links": False,
+                "resolutions": [
+                    {
+                        "node_id": 1,
+                        "widget_index": 0,
+                        "resolved_path": "resolved.safetensors",
+                        "category": "checkpoints",
+                        "download_url": "https://huggingface.co/org/repo/resolve/main/resolved.safetensors",
+                    }
+                ],
+            }
+        )
+    )
+
+    assert response.status == 200
+    body = json.loads(response.text)
+    assert "properties" not in body["workflow"]["nodes"][0]

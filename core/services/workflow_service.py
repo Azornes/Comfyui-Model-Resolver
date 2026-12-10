@@ -9,7 +9,10 @@ from ..request_utils import (
     validate_workflow_payload,
 )
 from ..routes.context import RouteContext
+from ..settings import bool_setting
+from ..settings import load_settings as load_resolver_settings
 from ..workflow.formats import detect_workflow_format, normalize_workflow_payload
+from ..workflow_updater import sync_workflow_node_model_links
 
 
 class WorkflowService:
@@ -314,6 +317,23 @@ class WorkflowService:
             workflow_json,
             resolutions,
         )
+
+        write_links_override = data.get("write_model_links")
+        if isinstance(write_links_override, bool):
+            should_write_links = write_links_override
+        else:
+            settings = await self.asyncio.to_thread(load_resolver_settings)
+            should_write_links = bool_setting(
+                settings.get("write_model_links_on_apply"),
+                True,
+            )
+
+        if should_write_links:
+            updated_workflow = await self.asyncio.to_thread(
+                sync_workflow_node_model_links,
+                updated_workflow,
+                resolutions,
+            )
 
         return web.json_response(
             {"workflow": updated_workflow, "success": True}

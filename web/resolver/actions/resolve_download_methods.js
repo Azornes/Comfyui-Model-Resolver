@@ -3137,14 +3137,23 @@ export const resolveDownloadMethods = {
         }
 
         const state = this.getSearchStateForWorkflow(workflowKey, missing);
+        if (state?.isAddingCustomUrl) {
+            return;
+        }
         const tokens = this.getStoredTokens();
         const originalButtonHtml = addBtn?.innerHTML || '';
+        if (state) {
+            state.isAddingCustomUrl = true;
+        }
         if (addBtn) {
             addBtn.disabled = true;
-            addBtn.innerHTML = this.renderLinkNameActionContent?.('link', 'Adding')
-                || this.renderCustomUrlButtonContent?.('Adding')
+            addBtn.classList?.add?.('mr-is-adding', 'mr-is-refreshing');
+            addBtn.setAttribute?.('aria-busy', 'true');
+            addBtn.innerHTML = this.renderLinkNameActionContent?.('link', 'Adding', { isSpinning: true })
+                || this.renderCustomUrlButtonContent?.('Adding', { isSpinning: true })
                 || 'Adding';
         }
+        const addSpinAnimation = addBtn ? this.startRefreshButtonAnimation?.(addBtn) : null;
         if (inputEl) {
             inputEl.disabled = true;
         }
@@ -3246,8 +3255,14 @@ export const resolveDownloadMethods = {
             console.error('Model Resolver: custom URL add failed:', error);
             this.showNotification?.(error.message || 'Failed to add link.', 'error');
         } finally {
+            addSpinAnimation?.cancel?.();
+            if (state) {
+                state.isAddingCustomUrl = false;
+            }
             if (addBtn) {
                 addBtn.disabled = false;
+                addBtn.classList?.remove?.('mr-is-adding', 'mr-is-refreshing');
+                addBtn.removeAttribute?.('aria-busy');
                 addBtn.innerHTML = originalButtonHtml
                     || this.renderLinkNameActionContent?.('link', 'Add')
                     || this.renderCustomUrlButtonContent?.('Add')
@@ -3255,6 +3270,9 @@ export const resolveDownloadMethods = {
             }
             if (inputEl) {
                 inputEl.disabled = false;
+            }
+            if (this.contentElement && (!addBtn || addBtn.isConnected === false)) {
+                this.syncLinkNameActionUi?.(missing, this.contentElement, state);
             }
         }
     },
@@ -3898,6 +3916,21 @@ export const resolveDownloadMethods = {
                 this.showNotification?.('Failed to open model details.', 'error');
             }
         }, 'search-result-actions');
+        bindEventOnce(container, 'contextmenu', (event) => {
+            const btn = event.target?.closest?.('.search-open-page-btn');
+            if (!btn || !container.contains(btn)) return;
+
+            const url = String(btn.dataset.url || '').trim();
+            if (!url) return;
+
+            event.preventDefault();
+            event.stopPropagation();
+            this.showContextMenu?.(event.clientX, event.clientY, {
+                context_scope: 'open_page_button',
+                openUrl: url,
+                url
+            }, { event, element: btn });
+        }, 'search-open-page-contextmenu');
     },
 
     wireDownloadSearchPanel(container, missing) {

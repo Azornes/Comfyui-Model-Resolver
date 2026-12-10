@@ -27,6 +27,7 @@ const MERGE_LORA_NODE_TYPES = new Set([
     'Lora Stacker (LoraManager)',
 ]);
 const MERGE_POWER_LORA_NODE_TYPE = 'Power Lora Loader (rgthree)';
+const MERGE_H3_LORA_NODE_TYPE = 'H3VideoLoraStackForImage';
 const TRANSFER_ACTIVITY_SCOPES = new Set(['all', 'active', 'inactive']);
 
 function normalizeTransferMode(value) {
@@ -56,7 +57,8 @@ function isTransferActivityAllowed(value, scope) {
 function isAppendableLoraNodeType(nodeType) {
     const normalizedType = String(nodeType || '');
     return MERGE_LORA_NODE_TYPES.has(normalizedType)
-        || normalizedType === MERGE_POWER_LORA_NODE_TYPE;
+        || normalizedType === MERGE_POWER_LORA_NODE_TYPE
+        || normalizedType === MERGE_H3_LORA_NODE_TYPE;
 }
 
 function normalizeTransferCategory(value) {

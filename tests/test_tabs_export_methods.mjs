@@ -12,9 +12,10 @@ const exportMethodsFile = path.resolve(__dirname, '../web/resolver/views/tabs_ex
 const workflowStateMethodsFile = path.resolve(__dirname, '../web/resolver/shell/workflow_state_methods.js');
 
 // Load tabsExportMethods with mocked app and api
+globalThis.__mockApp = globalThis.__mockApp || {};
 const exportSource = fs.readFileSync(exportMethodsFile, 'utf8')
     .replace(/import\s+\{\s*escapeHtml,\s*safeStorage\s*\}\s+from\s+["'][^"']+["'];?/, '')
-    .replace(/import\s+\{\s*app\s*\}\s+from\s+["'][^"']+["'];?/, 'const app = globalThis.__mockApp || {};')
+    .replace(/import\s+\{\s*app\s*\}\s+from\s+["'][^"']+["'];?/, 'const app = globalThis.__mockApp;')
     .replace(/import\s+\{\s*api\s*\}\s+from\s+["'][^"']+["'];?/, 'const api = globalThis.__mockApi || {};')
     .replace(/export\s+const\s+tabsExportMethods\s*=/, 'const tabsExportMethods =');
 
@@ -178,4 +179,121 @@ test('loadExportTab fetches /model_resolver/loaded when cache is empty', async (
     assert.equal(dialog.cachedLoadedModelsData?.total, 1, 'Caches fetched loaded models');
     const names = Array.from(content.querySelectorAll('.mr-export-name')).map(el => el.textContent);
     assert.ok(names.includes('auto_scanned.safetensors'), 'Renders auto-scanned loaded model');
+});
+
+test('loadExportTab sends full_path and embedded workflow hash to /model_resolver/export/lookup', async () => {
+    setupDom();
+    const content = document.createElement('div');
+    document.body.appendChild(content);
+    const workflow = {
+        nodes: [{ id: 3 }],
+        extra: {
+            model_resolver_hashes: {
+                models: [
+                    {
+                        path: 'sub/model_a.safetensors',
+                        filename: 'model_a.safetensors',
+                        sha256: 'd'.repeat(64)
+                    }
+                ]
+            }
+        }
+    };
+
+    let lookupPayload = null;
+    const dialog = {
+        ...tabsExportMethods,
+        ...workflowStateMethods,
+        contentElement: content,
+        activeTab: 'export',
+        activeWorkflowRouteKey: 'main-route',
+        activeWorkflowSignature: 'sig-3',
+        getCurrentWorkflow: () => workflow,
+        getWorkflowSignature: () => 'sig-3',
+        getActiveWorkflowRouteKey: () => 'main-route',
+        missingModels: [],
+        workflowLoadedModelCaches: new Map([
+            ['main-route\nsig-3', {
+                signature: 'sig-3',
+                data: {
+                    loaded_models: [
+                        {
+                            original_path: 'sub/model_a.safetensors',
+                            category: 'checkpoints',
+                            resolved_path: 'E:/models/checkpoints/sub/model_a.safetensors'
+                        }
+                    ],
+                    total: 1
+                }
+            }]
+        ]),
+        fetchJson: async (endpoint, options) => {
+            if (endpoint === '/model_resolver/export/lookup') {
+                lookupPayload = JSON.parse(options.body);
+                return {
+                    links: [
+                        {
+                            url: 'https://civitai.com/api/download/models/42',
+                            source: 'civitai',
+                            url_source: 'civitai_metadata',
+                            match_type: 'metadata'
+                        }
+                    ]
+                };
+            }
+            return {};
+        },
+    };
+
+    await dialog.loadExportTab(workflow);
+
+    assert.equal(lookupPayload?.models?.[0]?.full_path, 'E:/models/checkpoints/sub/model_a.safetensors');
+    assert.equal(lookupPayload?.models?.[0]?.sha256, 'd'.repeat(64));
+    assert.equal(content.querySelector('[data-export-source="0"]')?.textContent, 'CivitAI · saved metadata');
+});
+
+test('applyExport removes stale node.properties.models entries for active nodes', async () => {
+    setupDom();
+    const liveNode = {
+        id: 11,
+        properties: {
+            models: [
+                { name: 'stale_model.safetensors', url: 'https://example.com/stale', directory: 'checkpoints' },
+                { name: 'active_model.safetensors', url: 'https://example.com/old', directory: 'checkpoints' }
+            ]
+        }
+    };
+    globalThis.__mockApp.graph = {
+        _nodes: [liveNode],
+        getNodeById: (id) => (id === 11 ? liveNode : null),
+        beforeChange() {},
+        afterChange() {},
+        setDirtyCanvas() {}
+    };
+
+    const dialog = {
+        ...tabsExportMethods,
+        showNotification() {}
+    };
+
+    await dialog.applyExport(
+        [
+            {
+                name: 'active_model.safetensors',
+                directory: 'checkpoints',
+                url: 'https://huggingface.co/org/repo/resolve/main/active_model.safetensors',
+                entry: { all_node_refs: [{ node_id: 11, is_top_level: true }] }
+            }
+        ],
+        { note: false, properties: true, node: false }
+    );
+
+    assert.deepEqual(liveNode.properties.models, [
+        {
+            name: 'active_model.safetensors',
+            url: 'https://huggingface.co/org/repo/resolve/main/active_model.safetensors',
+            directory: 'checkpoints'
+        }
+    ]);
+    delete globalThis.__mockApp.graph;
 });

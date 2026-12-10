@@ -464,6 +464,11 @@ def get_node_model_info(
         # only disabled when BOTH model and CLIP strengths are zero.
         if _is_zero_strength(widgets_values[1]) and _is_zero_strength(widgets_values[2]):
             disabled_widget_indices.add(0)
+    elif node_type == "H3VideoLoraForImage" and (
+        isinstance(widgets_values, list) and len(widgets_values) >= 2
+    ):
+        if _is_zero_strength(widgets_values[1]):
+            disabled_widget_indices.add(0)
 
     # For each widget value, check if it looks like a model file or URN
     for idx, value in enumerate(widgets_values):

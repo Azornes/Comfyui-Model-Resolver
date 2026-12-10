@@ -8,7 +8,15 @@ from ..request_utils import (
     read_optional_object_payload,
     validate_workflow_payload,
 )
+from ..resolver import (
+    extract_workflow_hash_metadata,
+    extract_workflow_urls,
+    get_local_model_sidecar_info,
+    get_workflow_hash_info_for_ref,
+    get_workflow_url_info_for_filename,
+)
 from ..routes.context import RouteContext
+from ..type_utils import normalize_sha256
 from ..workflow.formats import detect_workflow_format, normalize_workflow_payload
 from ..workflow.traversal import iter_workflow_nodes_with_scope
 
@@ -244,6 +252,9 @@ class LoadedModelsService:
                 )
 
             # Collect all loaded models with their values
+            workflow_urls = extract_workflow_urls(workflow_json)
+            workflow_hashes = extract_workflow_hash_metadata(workflow_json)
+            sidecar_cache: dict[str, dict] = {}
             loaded_models = []
             total_refs = len(all_model_refs)
             update_loaded_progress(
@@ -312,55 +323,88 @@ class LoadedModelsService:
                     if category in URN_TYPE_MAP:
                         category = URN_TYPE_MAP[category]
 
-                loaded_models.append(
-                    {
-                        "name": model_name,
-                        "category": category,
-                        "node_id": node_id,
-                        "widget_index": widget_index,
-                        "widget_name": ref.extra_value("widget_name", ""),
-                        "node_type": node_type,
-                        "node_title": ref.extra_value("node_title", ""),
-                        "subgraph_id": ref.subgraph_id or "",
-                        "subgraph_name": ref.extra_value("subgraph_name") or "",
-                        "is_top_level": ref.is_top_level is not False,
-                        "locate_node_id": ref.extra_value("locate_node_id"),
-                        "locate_node_type": ref.extra_value("locate_node_type", ""),
-                        "locate_node_title": ref.extra_value("locate_node_title", ""),
-                        "locate_subgraph_id": (
-                            ref.extra_value("locate_subgraph_id") or ""
-                        ),
-                        "locate_subgraph_name": (
-                            ref.extra_value("locate_subgraph_name") or ""
-                        ),
-                        "locate_is_top_level": (
-                            ref.extra_value("locate_is_top_level") is not False
-                        ),
-                        "locate_via_promoted_widget": ref.extra_value(
-                            "locate_via_promoted_widget", False
-                        ),
-                        "exists": exists,
-                        "strength": strength,
-                        "original_path": original_path,
-                        "is_urn": ref.extra_value("is_urn", False),
-                        "custom_node_adapter": ref.extra_value(
-                            "custom_node_adapter"
-                        ),
-                        "custom_node_original_identity": ref.extra_value(
-                            "custom_node_original_identity"
-                        ),
-                        "nested_key": ref.extra_value("nested_key"),
-                        "promoted_widget_name": ref.extra_value(
-                            "promoted_widget_name"
-                        ),
-                        "active": ref.extra_value("active"),
-                        "connected": ref.extra_value("connected", True),
-                        "resolved_path": (
-                            path_by_filename.get(model_name)
-                            or path_by_filename.get(original_path)
-                        ),
-                    }
+                resolved_path = (
+                    path_by_filename.get(model_name)
+                    or path_by_filename.get(original_path)
+                    or ref.extra_value("full_path")
                 )
+                url_info = (
+                    get_workflow_url_info_for_filename(workflow_urls, model_name)
+                    or get_workflow_url_info_for_filename(
+                        workflow_urls,
+                        self.get_filename_from_path(original_path),
+                    )
+                    or {}
+                )
+                hash_info = get_workflow_hash_info_for_ref(workflow_hashes, ref) or {}
+                sidecar = {}
+                if resolved_path:
+                    sidecar = sidecar_cache.get(resolved_path)
+                    if sidecar is None:
+                        sidecar = get_local_model_sidecar_info(resolved_path)
+                        sidecar_cache[resolved_path] = sidecar
+
+                entry = {
+                    "name": model_name,
+                    "category": category,
+                    "node_id": node_id,
+                    "widget_index": widget_index,
+                    "widget_name": ref.extra_value("widget_name", ""),
+                    "node_type": node_type,
+                    "node_title": ref.extra_value("node_title", ""),
+                    "subgraph_id": ref.subgraph_id or "",
+                    "subgraph_name": ref.extra_value("subgraph_name") or "",
+                    "is_top_level": ref.is_top_level is not False,
+                    "locate_node_id": ref.extra_value("locate_node_id"),
+                    "locate_node_type": ref.extra_value("locate_node_type", ""),
+                    "locate_node_title": ref.extra_value("locate_node_title", ""),
+                    "locate_subgraph_id": (
+                        ref.extra_value("locate_subgraph_id") or ""
+                    ),
+                    "locate_subgraph_name": (
+                        ref.extra_value("locate_subgraph_name") or ""
+                    ),
+                    "locate_is_top_level": (
+                        ref.extra_value("locate_is_top_level") is not False
+                    ),
+                    "locate_via_promoted_widget": ref.extra_value(
+                        "locate_via_promoted_widget", False
+                    ),
+                    "exists": exists,
+                    "strength": strength,
+                    "original_path": original_path,
+                    "is_urn": ref.extra_value("is_urn", False),
+                    "custom_node_adapter": ref.extra_value(
+                        "custom_node_adapter"
+                    ),
+                    "custom_node_original_identity": ref.extra_value(
+                        "custom_node_original_identity"
+                    ),
+                    "nested_key": ref.extra_value("nested_key"),
+                    "promoted_widget_name": ref.extra_value(
+                        "promoted_widget_name"
+                    ),
+                    "active": ref.extra_value("active"),
+                    "connected": ref.extra_value("connected", True),
+                    "resolved_path": resolved_path,
+                }
+                if url_info.get("url"):
+                    entry["workflow_url"] = url_info["url"]
+                workflow_sha = normalize_sha256(hash_info.get("sha256"))
+                if workflow_sha:
+                    entry["workflow_sha256"] = workflow_sha
+                if sidecar.get("sha256"):
+                    entry["sha256"] = sidecar["sha256"]
+                if sidecar.get("download_url"):
+                    entry["download_url"] = sidecar["download_url"]
+                if sidecar.get("source_url"):
+                    entry["source_url"] = sidecar["source_url"]
+                if sidecar.get("source"):
+                    entry["source"] = sidecar["source"]
+                if sidecar.get("url_source"):
+                    entry["url_source"] = sidecar["url_source"]
+
+                loaded_models.append(entry)
 
             # Also check node.properties.models for embedded models
             total_nodes = len(nodes)

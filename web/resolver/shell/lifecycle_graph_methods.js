@@ -131,6 +131,7 @@ export const lifecycleGraphMethods = {
         this.rememberSidebarOpenMode(this.docked ? 'docked' : 'floating');
         this._hidePreview?.();
         this.hideTooltip();
+        this.hideContextMenu?.();
         this.backdrop.style.display = "none";
         this.element.style.display = "none";
 

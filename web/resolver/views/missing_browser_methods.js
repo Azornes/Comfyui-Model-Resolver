@@ -927,7 +927,7 @@ export const missingBrowserMethods = {
                     </div>
                 </section>
                 <div class="mr-missing-browser-splitter" role="separator" aria-orientation="vertical" aria-label="Resize missing model panes" tabindex="0"></div>
-                <section class="mr-missing-detail-pane" aria-label="Missing model details" data-missing-key="${this.escapeHtml(detailMissing ? this.getMissingModelKey(detailMissing) : '')}">
+                <section class="mr-missing-detail-pane" aria-label="Missing model details" data-missing-key="${this.escapeHtml(detailMissing ? this.getMissingModelKey(detailMissing) : '')}" data-original-path="${this.escapeHtml(detailMissing?.original_path || detailMissing?.name || '')}">
                     ${detailMissing ? this.renderMissingModel(detailMissing, detailIndex) : this.renderStatusMessage(rawMissingCount === 0 && hiddenResolvedCount > 0 ? 'All missing models in this workflow are resolved. Check "Show resolved" to inspect them.' : 'Select a missing model to inspect details.', 'info')}
                 </section>
             </div>
@@ -1028,16 +1028,35 @@ export const missingBrowserMethods = {
         const nextDetail = nextBrowser.querySelector('.mr-missing-detail-pane');
         const currentMissingKey = currentDetail?.dataset?.missingKey || '';
         const nextMissingKey = nextDetail?.dataset?.missingKey || '';
+        const currentOriginalPath = currentDetail?.dataset?.originalPath || '';
+        const nextOriginalPath = nextDetail?.dataset?.originalPath || '';
+        const currentModelLabel = currentDetail?.querySelector('.mr-card-title-primary')?.textContent?.trim() || '';
+        const nextModelLabel = nextDetail?.querySelector('.mr-card-title-primary')?.textContent?.trim() || '';
         const isSameModel = Boolean(currentMissingKey && currentMissingKey === nextMissingKey);
-        const activeElement = typeof document !== 'undefined' ? document.activeElement : null;
-        const isDetailActive = Boolean(
+        const isSameDisplayedModel = Boolean(
             isSameModel
+            && (!currentOriginalPath || !nextOriginalPath || currentOriginalPath === nextOriginalPath)
+            && (!currentModelLabel || !nextModelLabel || currentModelLabel === nextModelLabel)
+        );
+        const activeElement = typeof document !== 'undefined' ? document.activeElement : null;
+        const hasOpenComboList = Boolean(
+            currentDetail
+            && Array.from(currentDetail.querySelectorAll('.mr-combo-list')).some((el) => {
+                if (el.hidden) return false;
+                if (el.dataset?.mlDropdownOpen === 'true') return true;
+                const inlineDisplay = String(el.style?.display || '').trim().toLowerCase();
+                return Boolean(inlineDisplay && inlineDisplay !== 'none');
+            })
+        );
+        const isDetailActive = Boolean(
+            isSameDisplayedModel
             && currentDetail
             && (
                 (activeElement && currentDetail.contains(activeElement) && (
                     ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeElement.tagName) || activeElement.isContentEditable
                 ))
-                || currentDetail.querySelector('.mr-tree-picker-dropdown:not([hidden]), [data-ml-dropdown-open], .mr-combo-list:not([hidden]), [aria-haspopup][aria-expanded="true"], [role="combobox"][aria-expanded="true"]')
+                || hasOpenComboList
+                || currentDetail.querySelector('.mr-tree-picker-dropdown:not([hidden]), [data-ml-dropdown-open], [aria-haspopup][aria-expanded="true"], [role="combobox"][aria-expanded="true"]')
             )
         );
         this._missingBrowserDetailPreserved = Boolean(
@@ -1047,6 +1066,7 @@ export const missingBrowserMethods = {
         );
         if (currentDetail && nextDetail) {
             currentDetail.dataset.missingKey = nextMissingKey;
+            currentDetail.dataset.originalPath = nextOriginalPath;
             if (!this._missingBrowserDetailPreserved) {
                 currentDetail.innerHTML = nextDetail.innerHTML;
             }
@@ -2634,6 +2654,7 @@ export const missingBrowserMethods = {
             const detailIndex = sortedMissingModels.indexOf(selectedMissing);
 
             detailPane.dataset.missingKey = selectedMissing ? this.getMissingModelKey(selectedMissing) : '';
+            detailPane.dataset.originalPath = selectedMissing?.original_path || selectedMissing?.name || '';
             detailPane.innerHTML = selectedMissing
                 ? this.renderMissingModel(selectedMissing, detailIndex)
                 : this.renderStatusMessage(rawMissingCount === 0 && hiddenResolvedCount > 0 ? 'All missing models in this workflow are resolved. Check "Show resolved" to inspect them.' : 'Select a missing model to inspect details.', 'info');

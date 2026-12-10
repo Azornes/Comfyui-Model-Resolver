@@ -129,7 +129,8 @@ export const workflowStateMethods = {
             'LoraLoaderBypass',
             'LoraLoaderBypassModelOnly',
             'CreateHookLora',
-            'CreateHookLoraModelOnly'
+            'CreateHookLoraModelOnly',
+            'H3VideoLoraForImage'
         ]);
         const loraStrengthKeys = new Set([
             'strength_model',
@@ -152,6 +153,8 @@ export const workflowStateMethods = {
             LoraLoaderModelOnly: [0],
             LoraLoaderBypass: [0],
             LoraLoaderBypassModelOnly: [0],
+            H3VideoLoraForImage: [0],
+            H3VideoLoraStackForImage: [0],
             CreateHookLora: [0],
             CreateHookLoraModelOnly: [0],
             CreateHookModelAsLora: [0],
@@ -608,6 +611,7 @@ export const workflowStateMethods = {
         clone.lastAttemptError = clone.lastAttemptError || null;
         clone.sourceProgress = clone.sourceProgress || {};
         clone.activeSearchRunId = preserveActive ? (clone.activeSearchRunId || null) : null;
+        clone.isAddingCustomUrl = false;
 
         if (!preserveActive) {
             for (const progress of Object.values(clone.sourceProgress)) {

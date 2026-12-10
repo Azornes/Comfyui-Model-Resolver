@@ -146,7 +146,7 @@ export function registerGlobalHelpers() {
             // Get dialog instance
             const dialog = window.ModelResolverDialog;
             if (dialog && dialog.showContextMenu) {
-                dialog.showContextMenu(event.clientX, event.clientY, model);
+                dialog.showContextMenu(event.clientX, event.clientY, model, { event, element });
             }
         } catch (e) {
             console.error('Model Resolver: Error opening context menu:', e);

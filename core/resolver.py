@@ -11,7 +11,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
-from urllib.parse import unquote
+from urllib.parse import unquote, urlparse
 
 from .contracts import (
     MissingModel,
@@ -32,6 +32,7 @@ log = create_module_logger(__name__)
 from .local_hash_matches import collect_local_hash_matches_for_result
 from .matcher import find_matches, strip_known_model_extension
 from .metadata_model_utils import normalize_models
+from .network_utils import strip_secrets
 from .scanner import get_model_files, invalidate_model_files_cache
 from .type_utils import MODEL_EXTENSIONS as _MODEL_EXTENSIONS
 from .type_utils import (
@@ -809,6 +810,179 @@ def get_local_model_hash_metadata(
     }
 
 
+def _clean_sidecar_http_url(candidate: Any) -> str:
+    """Normalize a candidate HTTP(S) URL from sidecar metadata without secrets."""
+    text = str(candidate or "").strip()
+    if not text:
+        return ""
+    try:
+        parsed = urlparse(text)
+    except ValueError:
+        return ""
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return ""
+    return strip_secrets(text)
+
+
+def _infer_sidecar_url_source(url: str, raw_source: str = "") -> Tuple[str, str]:
+    """Return normalized (source, url_source) labels for a sidecar link."""
+    source = str(raw_source or "").strip().lower()
+    if source in {"hf", "hf_index", "hf_hash", "huggingface"}:
+        source = "huggingface"
+    elif source in {"civitai_hash", "civitai"}:
+        source = "civitai"
+
+    if not source and url:
+        try:
+            host = str(urlparse(url).hostname or "").strip().lower()
+        except ValueError:
+            host = ""
+        if host == "huggingface.co" or host.endswith(".huggingface.co") or host == "hf.co":
+            source = "huggingface"
+        elif host == "civitai.com" or host.endswith(".civitai.com"):
+            source = "civitai"
+        elif host == "civarchive.org" or host.endswith(".civarchive.org"):
+            source = "civarchive"
+
+    if source in {"civitai", "huggingface", "civarchive", "model_list", "popular"}:
+        return source, f"{source}_metadata"
+    return source or "metadata", "saved_metadata"
+
+
+def get_local_model_sidecar_info(
+    model_path: str,
+    model: Optional[ResolvedModel] = None,
+) -> Dict[str, Any]:
+    """Read verified SHA256 and public download link from a model's local sidecar."""
+    raw_path = str(model_path or "").strip()
+    if not raw_path:
+        return {
+            "exists": False,
+            "metadata_path": "",
+            "sha256": "",
+            "size": 0,
+            "download_url": "",
+            "source_url": "",
+            "source": "",
+            "url_source": "",
+        }
+
+    normalized_path = os.path.abspath(os.path.normpath(raw_path))
+    exists = os.path.exists(normalized_path)
+    file_size = 0
+    if exists and os.path.isfile(normalized_path):
+        try:
+            file_size = os.path.getsize(normalized_path)
+        except OSError:
+            file_size = 0
+
+    filename = get_filename_from_path(normalized_path)
+    resolved_input = None
+    if isinstance(model, ResolvedModel):
+        resolved_input = model
+    elif isinstance(model, dict) and model:
+        try:
+            resolved_input = ResolvedModel.from_mapping(model)
+        except (TypeError, ValueError):
+            resolved_input = None
+
+    model_info = (
+        resolved_input.with_updates(
+            path=normalized_path,
+            filename=resolved_input.filename or filename,
+            relative_path=resolved_input.relative_path or resolved_input.filename or filename,
+        )
+        if resolved_input is not None
+        else ResolvedModel(
+            path=normalized_path,
+            filename=filename,
+            relative_path=filename,
+        )
+    )
+
+    metadata_path = find_metadata_sidecar_path(normalized_path)
+    metadata = read_merged_model_metadata(normalized_path, None) if metadata_path else None
+    if not isinstance(metadata, dict) or not metadata:
+        return {
+            "exists": exists,
+            "metadata_path": metadata_path,
+            "sha256": "",
+            "size": file_size,
+            "download_url": "",
+            "source_url": "",
+            "source": "",
+            "url_source": "",
+        }
+
+    hashes = _extract_model_sha256_from_metadata(metadata, model_info)
+    sha256 = hashes[0] if hashes else ""
+    if sha256 and exists and file_size > 0:
+        try:
+            meta_size = int(metadata.get("size") or 0)
+        except (TypeError, ValueError):
+            meta_size = 0
+        if meta_size > 0 and meta_size != file_size:
+            sha256 = ""
+
+    civitai_payload = as_dict(metadata.get("civitai"))
+    direct_candidates: List[Any] = [
+        metadata.get("download_url"),
+        metadata.get("downloadUrl"),
+        civitai_payload.get("downloadUrl"),
+        civitai_payload.get("download_url"),
+    ]
+    for file_list in (
+        metadata.get("files"),
+        as_dict(metadata.get("selected_version")).get("files"),
+        civitai_payload.get("files"),
+    ):
+        items = [item for item in as_list(file_list) if isinstance(item, dict)]
+        for item in items:
+            if len(items) == 1 or _metadata_file_matches_model(item, model_info):
+                direct_candidates.extend(
+                    (item.get("downloadUrl"), item.get("download_url"))
+                )
+    direct_candidates.append(metadata.get("url"))
+
+    page_candidates: List[Any] = [
+        metadata.get("version_url"),
+        metadata.get("model_url"),
+        metadata.get("source_url"),
+        metadata.get("page_url"),
+        metadata.get("platform_url"),
+    ]
+
+    direct_url = next(
+        (cleaned for cleaned in (_clean_sidecar_http_url(c) for c in direct_candidates) if cleaned),
+        "",
+    )
+    page_url = next(
+        (cleaned for cleaned in (_clean_sidecar_http_url(c) for c in page_candidates) if cleaned),
+        "",
+    )
+    download_url = direct_url or page_url
+    source_url = page_url or direct_url
+    source, url_source = (
+        _infer_sidecar_url_source(
+            download_url,
+            str(metadata.get("details_source") or metadata.get("source") or ""),
+        )
+        if download_url
+        else ("", "")
+    )
+
+    return {
+        "exists": exists,
+        "metadata_path": metadata_path,
+        "sha256": sha256,
+        "size": file_size,
+        "download_url": download_url,
+        "source_url": source_url,
+        "source": source,
+        "url_source": url_source,
+    }
+
+
 def extract_workflow_urls(workflow_json: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     """
     Extract model URLs from workflow JSON.
@@ -835,9 +1009,15 @@ def extract_workflow_urls(workflow_json: Dict[str, Any]) -> Dict[str, Dict[str, 
 
     # 1. Extract from node.properties.models (authoritative source)
     for node in all_nodes:
+        if not isinstance(node, dict):
+            continue
         node_type = node.get("type", "")
         properties = node.get("properties", {})
+        if not isinstance(properties, dict):
+            continue
         models_list = properties.get("models", [])
+        if not isinstance(models_list, list):
+            continue
 
         for model_info in models_list:
             if isinstance(model_info, dict):

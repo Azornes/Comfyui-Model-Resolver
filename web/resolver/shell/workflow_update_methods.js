@@ -399,6 +399,15 @@ export const workflowUpdateMethods = {
             const workflowNode = this.findWorkflowNodeForResolution(workflow, resolution);
             const graphNode = graph.getNodeById?.(resolution.node_id)
                 || graphNodes.find(node => String(node?.id) === nodeId);
+            // H3VideoLoraStackForImage keeps its DOM rows in a closure and only re-reads
+            // the hidden `loras` storage widget inside node.onConfigure, so let
+            // updateWorkflowInComfyUI fall back to app.graph.configure(workflow).
+            const isH3LoraStackNode =
+                resolution?.custom_node_adapter === 'h3-lora-stack'
+                || graphNode?.comfyClass === 'H3VideoLoraStackForImage'
+                || graphNode?.type === 'H3VideoLoraStackForImage'
+                || workflowNode?.type === 'H3VideoLoraStackForImage';
+            if (isH3LoraStackNode) return false;
             const widget = typeof this.findGraphWidgetForResolution === 'function'
                 ? this.findGraphWidgetForResolution(graphNode, workflowNode, resolution)
                 : graphNode?.widgets?.[widgetIndex];
@@ -408,6 +417,7 @@ export const workflowUpdateMethods = {
 
             updates.set(`${nodeId}:${widgetIndex}`, {
                 graphNode,
+                workflowNode,
                 widget,
                 widgetIndex,
                 value: workflowNode.widgets_values[widgetIndex]
@@ -429,6 +439,7 @@ export const workflowUpdateMethods = {
                 if (textWidget && textWidget !== widget) {
                     updates.set(`${nodeId}:1`, {
                         graphNode,
+                        workflowNode,
                         widget: textWidget,
                         widgetIndex: 1,
                         value: workflowNode.widgets_values[1]
@@ -441,7 +452,8 @@ export const workflowUpdateMethods = {
 
         graph.beforeChange?.();
         try {
-            for (const { graphNode, widget, widgetIndex, value } of updates.values()) {
+            const syncedPropertyNodes = new Set();
+            for (const { graphNode, workflowNode, widget, widgetIndex, value } of updates.values()) {
                 const oldValue = widget.value;
                 const nextValue = this.cloneWorkflowWidgetValue(value);
                 widget.value = nextValue;
@@ -452,6 +464,21 @@ export const workflowUpdateMethods = {
 
                 if (Array.isArray(graphNode.widgets_values)) {
                     graphNode.widgets_values[widgetIndex] = this.cloneWorkflowWidgetValue(value);
+                }
+
+                if (!syncedPropertyNodes.has(graphNode)) {
+                    syncedPropertyNodes.add(graphNode);
+                    if (Array.isArray(workflowNode?.properties?.models)) {
+                        graphNode.properties = graphNode.properties || {};
+                        graphNode.properties.models = this.cloneWorkflowWidgetValue(workflowNode.properties.models);
+                    } else if (
+                        graphNode.properties
+                        && 'models' in graphNode.properties
+                        && workflowNode?.properties
+                        && !('models' in workflowNode.properties)
+                    ) {
+                        delete graphNode.properties.models;
+                    }
                 }
 
                 try {

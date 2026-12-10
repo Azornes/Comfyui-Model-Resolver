@@ -151,15 +151,35 @@ def find_download_source(
     category: str = "",
     workflow_url: str = "",
     sha256: str = "",
+    full_path: str = "",
 ) -> Optional[Dict[str, Any]]:
-    """Look up public download source for a model by URL, hash, or filename."""
-    if workflow_url:
+    """Look up public download source for a model by URL, sidecar, hash, or filename."""
+    clean_workflow_url = strip_secrets(workflow_url or "")
+    if clean_workflow_url:
         return {
-            "url": workflow_url,
+            "url": clean_workflow_url,
             "source": "workflow",
             "url_source": "workflow",
             "match_type": "exact",
         }
+
+    # 0. Local sidecar metadata (.metadata.json / .civitai.info)
+    if full_path and is_inside_model_dirs(full_path):
+        try:
+            from .resolver import get_local_model_sidecar_info
+
+            sidecar = get_local_model_sidecar_info(full_path)
+            if sidecar.get("download_url"):
+                return {
+                    "url": sidecar["download_url"],
+                    "source": sidecar.get("source") or "metadata",
+                    "url_source": sidecar.get("url_source") or "saved_metadata",
+                    "match_type": "metadata",
+                }
+            if not sha256 and sidecar.get("sha256"):
+                sha256 = sidecar["sha256"]
+        except Exception as exc:
+            log.debug(f"Sidecar metadata lookup skipped for {full_path}: {exc}")
 
     # 1. Exact hash lookups
     if sha256:
@@ -281,12 +301,14 @@ def lookup_export_links(models: List[Dict[str, Any]]) -> List[Optional[Dict[str,
     for model in models:
         filename = model.get("filename") or model.get("name") or ""
         existing = strip_secrets(model.get("existing_url") or "")
+        full_path = model.get("full_path") or model.get("resolved_path") or ""
         try:
             source = find_download_source(
                 filename,
                 category=model.get("category", ""),
                 workflow_url=existing,
                 sha256=model.get("sha256", ""),
+                full_path=full_path,
             )
         except Exception as e:
             log.warning(f"Model Resolver: link lookup failed for {filename}: {e}")
@@ -362,7 +384,17 @@ def start_hash_job(path: str) -> str:
 
     def run():
         try:
-            sha256 = compute_sha256(path, job_id)
+            sha256 = ""
+            try:
+                from .resolver import get_local_model_sidecar_info
+
+                sidecar = get_local_model_sidecar_info(path)
+                sha256 = sidecar.get("sha256") or ""
+            except Exception as exc:
+                log.debug(f"Sidecar hash lookup skipped for {path}: {exc}")
+
+            if not sha256:
+                sha256 = compute_sha256(path, job_id)
             with _hash_lock:
                 if job_id in _hash_jobs:
                     _hash_jobs[job_id].update(

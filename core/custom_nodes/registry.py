@@ -8,6 +8,7 @@ from ..contracts import (
     ResolvedModel,
 )
 from .base import CustomNodeModelAdapter
+from .h3_lora_stack import ADAPTER as H3_LORA_STACK_ADAPTER
 from .lora_manager import ADAPTER as LORA_MANAGER_ADAPTER
 from .rgthree_power_lora_loader import (
     ADAPTER as RGTHREE_POWER_LORA_LOADER_ADAPTER,
@@ -17,6 +18,7 @@ from .smart_model_loader_nova import (
 )
 
 CUSTOM_NODE_MODEL_ADAPTERS = (
+    H3_LORA_STACK_ADAPTER,
     LORA_MANAGER_ADAPTER,
     RGTHREE_POWER_LORA_LOADER_ADAPTER,
     SMART_MODEL_LOADER_NOVA_ADAPTER,

@@ -243,6 +243,50 @@ export function normalizePathIdentity(value = '') {
 }
 
 /**
+ * Copies text to the system clipboard with an execCommand fallback for non-secure contexts.
+ * @param {string} text - The text content to copy.
+ * @returns {Promise<boolean>} Whether the copy succeeded.
+ */
+export async function copyTextToClipboard(text) {
+    const value = String(text ?? '');
+    if (!value) return false;
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        try {
+            await navigator.clipboard.writeText(value);
+            return true;
+        } catch (err) {
+            console.warn('Model Resolver: navigator.clipboard.writeText failed, trying fallback:', err);
+        }
+    }
+
+    if (typeof document === 'undefined' || !document.body) {
+        return false;
+    }
+
+    const textarea = document.createElement('textarea');
+    textarea.value = value;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '-9999px';
+    textarea.style.left = '-9999px';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+
+    try {
+        textarea.focus();
+        textarea.select();
+        textarea.setSelectionRange?.(0, value.length);
+        return Boolean(document.execCommand?.('copy'));
+    } catch (err) {
+        console.error('Model Resolver: Clipboard fallback failed:', err);
+        return false;
+    } finally {
+        textarea.remove();
+    }
+}
+
+/**
  * Copies text to clipboard and handles time-based button visual feedback.
  * @param {string} text - The text content to copy.
  * @param {HTMLElement} button - The button to apply feedback to.

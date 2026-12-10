@@ -34,6 +34,7 @@ SETTINGS_SCHEMA: List[Dict[str, Any]] = [
     { "serverKey": "auto_open_on_missing", "localKey": "ModelResolver.autoOpenOnMissing", "type": "boolean", "default": False },
     { "serverKey": "workflow_hash_metadata_enabled", "localKey": "ModelResolver.workflowHashMetadataEnabled", "type": "boolean", "default": True },
     { "serverKey": "workflow_dependency_marker_enabled", "localKey": "ModelResolver.workflowDependencyMarkerEnabled", "type": "boolean", "default": False },
+    { "serverKey": "write_model_links_on_apply", "localKey": "ModelResolver.writeModelLinksOnApply", "type": "boolean", "default": True },
     { "serverKey": "node_toolbox_icon_enabled", "localKey": "ModelResolver.nodeToolboxIconEnabled", "type": "boolean", "default": True },
     { "serverKey": "node_context_menu_enabled", "localKey": "ModelResolver.nodeContextMenuEnabled", "type": "boolean", "default": True },
     { "serverKey": "download_backend", "localKey": "ModelResolver.downloadBackend", "type": "backend", "default": "python" },
@@ -196,6 +197,9 @@ def normalize_settings(settings: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     )
     data["workflow_dependency_marker_enabled"] = bool_setting(
         data.get("workflow_dependency_marker_enabled"), False
+    )
+    data["write_model_links_on_apply"] = bool_setting(
+        data.get("write_model_links_on_apply"), True
     )
     data["node_toolbox_icon_enabled"] = bool_setting(
         data.get("node_toolbox_icon_enabled"), True

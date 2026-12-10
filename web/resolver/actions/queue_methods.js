@@ -2103,6 +2103,13 @@ export const queueMethods = {
             resolved_path: resolvedModel.path,
             category: missing.category,
             resolved_model: resolvedModel,
+            download_url: String(
+                resolvedModel.download_url
+                || resolvedModel.url
+                || missing.download_source?.url
+                || missing.workflow_url
+                || ''
+            ).trim(),
             original_path: missing.original_path,
             expected_filename: missing.expected_filename || missing.civitai_info?.expected_filename || missing.download_source?.filename,
             filename: missing.filename,
@@ -2215,9 +2222,14 @@ export const queueMethods = {
                 return null;
             }
 
+            const writeModelLinks = safeStorage.getItem('ModelResolver.writeModelLinksOnApply') !== 'false';
             const data = await this.fetchJson('/model_resolver/resolve', {
                 method: 'POST',
-                body: JSON.stringify({ workflow, resolutions: applyResolutions })
+                body: JSON.stringify({
+                    workflow,
+                    resolutions: applyResolutions,
+                    write_model_links: writeModelLinks
+                })
             }, 'Apply resolutions');
             if (data.success) {
                 this.beginApplyWorkflowRefreshSuppression?.();

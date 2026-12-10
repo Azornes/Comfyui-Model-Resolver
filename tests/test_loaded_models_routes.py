@@ -524,3 +524,79 @@ async def test_loaded_models_route_handles_embedded_metadata_edge_cases():
     assert response.status == 200
     assert body["total"] == 1
     assert body["loaded_models"][0]["name"] == "embedded.safetensors"
+
+
+@pytest.mark.asyncio
+async def test_loaded_models_route_enriches_sidecar_and_workflow_metadata(tmp_path):
+    model_path = tmp_path / "saved_lora.safetensors"
+    model_path.write_bytes(b"12345")
+    sidecar_path = tmp_path / "saved_lora.metadata.json"
+    sidecar_path.write_text(
+        json.dumps(
+            {
+                "source": "civitai",
+                "download_url": "https://civitai.com/api/download/models/777?token=secret",
+                "sha256": "c" * 64,
+                "size": 5,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    inventory = {
+        "available_models": [],
+        "model_refs": [
+            {
+                "original_path": "saved_lora.safetensors",
+                "node_id": 5,
+                "widget_index": 0,
+                "node_type": "LoraLoader",
+                "category": "loras",
+                "exists": True,
+                "full_path": str(model_path),
+            }
+        ],
+    }
+    handlers, _ = _build_routes(inventory)
+    workflow = {
+        "nodes": [
+            {
+                "id": 5,
+                "type": "LoraLoader",
+                "properties": {
+                    "models": [
+                        {
+                            "name": "saved_lora.safetensors",
+                            "url": "https://civitai.com/api/download/models/777",
+                            "directory": "loras",
+                        }
+                    ]
+                },
+            }
+        ],
+        "extra": {
+            "model_resolver_hashes": {
+                "models": [
+                    {
+                        "path": "saved_lora.safetensors",
+                        "sha256": "c" * 64,
+                    }
+                ]
+            }
+        },
+    }
+
+    with patch.dict(sys.modules, {"folder_paths": _folder_paths()}):
+        response = await handlers[("POST", "/model_resolver/loaded")](
+            _request({"workflow": workflow})
+        )
+
+    body = json.loads(response.text)
+    assert response.status == 200
+    entry = body["loaded_models"][0]
+    assert entry["resolved_path"] == str(model_path)
+    assert entry["sha256"] == "c" * 64
+    assert entry["workflow_sha256"] == "c" * 64
+    assert entry["workflow_url"] == "https://civitai.com/api/download/models/777"
+    assert entry["download_url"] == "https://civitai.com/api/download/models/777"
+    assert entry["url_source"] == "civitai_metadata"

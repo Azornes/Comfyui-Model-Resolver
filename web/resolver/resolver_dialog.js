@@ -176,6 +176,18 @@ export class ResolverManagerDialog extends ComfyDialog {
         this.contextMenu = $el("div.mr-context-menu", {
             parent: document.body
         }, [
+            $el("div.mr-context-menu-item.mr-context-menu-action-copy-text", {
+                "data-menu-action": "copyText",
+                onclick: () => this.handleContextMenuAction('copyText')
+            }, [
+                $el("span.mr-context-menu-item-icon", {
+                    innerHTML: getSvgIcon('copy', 'currentColor', 'mr-context-menu-item-svg')
+                }),
+                $el("span", { textContent: "Copy" })
+            ]),
+            $el("div.mr-context-menu-divider.mr-context-menu-divider-copy", {
+                "data-menu-divider": "copy"
+            }),
             $el("div.mr-context-menu-item.mr-context-menu-action-show-info", {
                 "data-menu-action": "showInfo",
                 onclick: () => this.handleContextMenuAction('showInfo')
@@ -223,6 +235,15 @@ export class ResolverManagerDialog extends ComfyDialog {
                     innerHTML: getSvgIcon('externalLink', 'currentColor', 'mr-context-menu-item-svg')
                 }),
                 $el("span", { textContent: "Open Source" })
+            ]),
+            $el("div.mr-context-menu-item.mr-context-menu-action-copy-link", {
+                "data-menu-action": "copyLink",
+                onclick: () => this.handleContextMenuAction('copyLink')
+            }, [
+                $el("span.mr-context-menu-item-icon", {
+                    innerHTML: getSvgIcon('copy', 'currentColor', 'mr-context-menu-item-svg')
+                }),
+                $el("span", { textContent: "Copy Link" })
             ]),
             $el("div.mr-context-menu-divider.mr-context-menu-divider-workflow", {
                 "data-menu-divider": "workflow"
@@ -281,6 +302,7 @@ export class ResolverManagerDialog extends ComfyDialog {
 
         // Selected model for context menu
         this._contextMenuModel = null;
+        this._contextMenuSelectedText = '';
 
         // Create dialog element using $el
         this.element = $el("div.comfy-modal.model-resolver-modal", {
@@ -311,6 +333,7 @@ export class ResolverManagerDialog extends ComfyDialog {
         // Add click listener to hide context menu when clicking outside
         this.boundHandleContextMenuClick = (e) => this.handleContextMenuOutsideClick(e);
         document.addEventListener('click', this.boundHandleContextMenuClick);
+        document.addEventListener('contextmenu', this.boundHandleContextMenuClick);
         this.boundHandleFooterMenuClick = (e) => this.handleFooterMenuOutsideClick(e);
         document.addEventListener('click', this.boundHandleFooterMenuClick);
         window.addEventListener('resize', this._boundHandleViewportResize);

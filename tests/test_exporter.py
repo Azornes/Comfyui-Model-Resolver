@@ -113,5 +113,159 @@ class SecurityAndHfTests(unittest.TestCase):
         self.assertEqual(ref_quoted.filename, "my model.safetensors")
 
 
+class SidecarAndWorkflowLinkSyncTests(unittest.TestCase):
+
+    def test_lookup_export_links_reads_sidecar_url_and_strips_secrets(self):
+        import json
+        from unittest.mock import patch
+        from core.exporter import lookup_export_links
+
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = os.path.join(tmp, "my_lora.safetensors")
+            with open(model_path, "wb") as f:
+                f.write(b"abc")
+            sidecar_path = os.path.join(tmp, "my_lora.metadata.json")
+            with open(sidecar_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "source": "civitai",
+                        "download_url": "https://civitai.com/api/download/models/999?token=secret123",
+                        "sha256": "a" * 64,
+                        "size": 3,
+                    },
+                    f,
+                )
+
+            with patch("core.exporter.is_inside_model_dirs", return_value=True):
+                results = lookup_export_links(
+                    [
+                        {
+                            "filename": "my_lora.safetensors",
+                            "category": "loras",
+                            "full_path": model_path,
+                        }
+                    ]
+                )
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["url"], "https://civitai.com/api/download/models/999")
+        self.assertEqual(results[0]["source"], "civitai")
+        self.assertEqual(results[0]["url_source"], "civitai_metadata")
+        self.assertEqual(results[0]["match_type"], "metadata")
+
+    def test_lookup_export_links_uses_sidecar_sha256_when_no_url_in_sidecar(self):
+        import json
+        from unittest.mock import patch
+        from core.exporter import lookup_export_links
+
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = os.path.join(tmp, "only_hash.safetensors")
+            with open(model_path, "wb") as f:
+                f.write(b"abcd")
+            sidecar_path = os.path.join(tmp, "only_hash.metadata.json")
+            with open(sidecar_path, "w", encoding="utf-8") as f:
+                json.dump({"sha256": "b" * 64, "size": 4, "hash_status": "completed"}, f)
+
+            fake_match = unittest.mock.MagicMock(
+                download_url="https://huggingface.co/org/repo/resolve/main/only_hash.safetensors",
+                url="",
+            )
+            with patch("core.exporter.is_inside_model_dirs", return_value=True), patch(
+                "core.sources.civitai.search_civitai_for_file", return_value=None
+            ), patch(
+                "core.sources.civarchive.search_civarchive_for_file", return_value=None
+            ), patch(
+                "core.sources.huggingface.search_huggingface_for_file",
+                return_value=fake_match,
+            ) as hf_mock:
+                results = lookup_export_links(
+                    [
+                        {
+                            "filename": "only_hash.safetensors",
+                            "category": "checkpoints",
+                            "full_path": model_path,
+                        }
+                    ]
+                )
+
+        hf_mock.assert_called_once_with("only_hash.safetensors", sha256="b" * 64)
+        self.assertEqual(
+            results[0]["url"],
+            "https://huggingface.co/org/repo/resolve/main/only_hash.safetensors",
+        )
+        self.assertEqual(results[0]["url_source"], "hf_hash")
+
+    def test_sync_workflow_node_model_links_updates_and_cleans_stale_entries(self):
+        import json
+        from core.contracts import Resolution
+        from core.workflow_updater import sync_workflow_node_model_links
+
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = os.path.join(tmp, "new_model.safetensors")
+            with open(model_path, "wb") as f:
+                f.write(b"xyz")
+            sidecar_path = os.path.join(tmp, "new_model.metadata.json")
+            with open(sidecar_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "source": "huggingface",
+                        "download_url": "https://huggingface.co/org/repo/resolve/main/new_model.safetensors?token=abc",
+                    },
+                    f,
+                )
+
+            workflow = {
+                "nodes": [
+                    {
+                        "id": 10,
+                        "type": "CheckpointLoaderSimple",
+                        "widgets_values": ["new_model.safetensors"],
+                        "properties": {
+                            "models": [
+                                {
+                                    "name": "missing_old.safetensors",
+                                    "url": "https://example.com/old.safetensors",
+                                    "directory": "checkpoints",
+                                },
+                                {
+                                    "name": "other_model.safetensors",
+                                    "url": "https://example.com/other.safetensors",
+                                    "directory": "checkpoints",
+                                },
+                            ]
+                        },
+                    }
+                ]
+            }
+            resolution = Resolution.from_mapping(
+                {
+                    "node_id": 10,
+                    "widget_index": 0,
+                    "original_path": "missing_old.safetensors",
+                    "resolved_path": model_path,
+                    "category": "checkpoints",
+                    "resolved_model": {
+                        "path": model_path,
+                        "filename": "new_model.safetensors",
+                        "relative_path": "new_model.safetensors",
+                        "category": "checkpoints",
+                    },
+                }
+            )
+
+            sync_workflow_node_model_links(workflow, [resolution])
+
+        models_prop = workflow["nodes"][0]["properties"]["models"]
+        names = [m["name"] for m in models_prop]
+        self.assertNotIn("missing_old.safetensors", names)
+        self.assertIn("other_model.safetensors", names)
+        added = next(m for m in models_prop if m["name"] == "new_model.safetensors")
+        self.assertEqual(
+            added["url"],
+            "https://huggingface.co/org/repo/resolve/main/new_model.safetensors",
+        )
+        self.assertEqual(added["directory"], "checkpoints")
+
+
 if __name__ == "__main__":
     unittest.main()
