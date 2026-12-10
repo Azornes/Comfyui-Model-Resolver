@@ -6,7 +6,7 @@ from typing import Any, Callable, Dict, List, Optional
 from ..contracts import CustomNodeMetadata, ModelReference, ResolvedModel
 from ..log_system import create_module_logger
 from ..type_utils import to_bool
-from .base import CustomNodeModelAdapter
+from .base import CustomNodeIntegrationInfo, CustomNodeModelAdapter
 
 log = create_module_logger(__name__)
 
@@ -238,4 +238,24 @@ ADAPTER = CustomNodeModelAdapter(
     update_model_path=update_model_path,
     should_skip_existing=should_skip_existing,
     adapt_loaded_model=adapt_loaded_model,
+    integration_info=CustomNodeIntegrationInfo(
+        display_name="ComfyUI Lora Manager",
+        package_name="ComfyUI-Lora-Manager",
+        repo_url="https://github.com/willmiao/ComfyUI-Lora-Manager",
+        summary=(
+            "Reads and updates Lora Manager's loras list widget (extensionless names) "
+            "while synchronizing the companion <lora:...> text widget."
+        ),
+        supports=(
+            "Missing Models detection and workflow relinking",
+            "Loaded Models and live widget list/strength observation",
+            "Selection toolbox (M) popover and node context menu",
+            "Metadata Transfer (Replace, Merge / Add, Replace + Add)",
+            "Companion <lora:name:strength> text widget and named mirror sync",
+        ),
+        limitations=(
+            "Disabled or zero-strength LoRA entries are skipped during workflow analysis.",
+            "Lora Manager local archive metadata can also be used as a search source in Options.",
+        ),
+    ),
 )

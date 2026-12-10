@@ -12204,3 +12204,196 @@ a.mr-image-preview-resource-name:hover {
     justify-content: flex-end;
     margin-top: var(--mr-spacing-8, 8px);
 }
+
+/* Custom Node Integrations section in Options */
+.mr-options-integrations-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.mr-options-integrations-request-link,
+.mr-options-integration-repo-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.mr-options-integrations-request-link svg,
+.mr-options-integration-repo-link svg {
+    width: 13px;
+    height: 13px;
+}
+
+.mr-options-integrations-overview {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.mr-options-integration-overview-card {
+    display: grid;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: var(--mr-radius-md, 6px);
+    border: 1px solid var(--mr-border, rgba(255, 255, 255, 0.08));
+    background: var(--mr-surface-subtle, rgba(255, 255, 255, 0.03));
+    font-size: 12px;
+    color: var(--mr-text-secondary, #bdbdbd);
+}
+
+.mr-options-integration-overview-card strong {
+    color: var(--mr-text, #f3f3f3);
+    font-size: 12.5px;
+}
+
+.mr-options-integrations-list {
+    display: grid;
+    gap: 12px;
+    padding-bottom: 20px;
+}
+
+.mr-options-integration-card {
+    display: grid;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: var(--mr-radius-md, 6px);
+    border: 1px solid var(--mr-border-strong, rgba(255, 255, 255, 0.12));
+    background: var(--mr-surface-card, rgba(255, 255, 255, 0.025));
+}
+
+.mr-options-integration-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.mr-options-integration-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.mr-options-integration-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--mr-text, #f3f3f3);
+}
+
+.mr-options-integration-pkg {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--mr-border, rgba(255, 255, 255, 0.12));
+    color: var(--mr-text-secondary, #bdbdbd);
+}
+
+.mr-options-integration-status {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+}
+
+.mr-options-integration-status.is-installed {
+    color: var(--mr-accent, #72d38a);
+    background: rgba(114, 211, 138, 0.14);
+}
+
+.mr-options-integration-status.is-missing {
+    color: var(--mr-text-muted, #9a9a9a);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.mr-options-integration-status.is-unknown {
+    color: var(--mr-text-secondary, #bdbdbd);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.mr-options-integration-summary {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--mr-text-secondary, #c6c6c6);
+}
+
+.mr-options-integration-nodes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.mr-options-integration-node-chip {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    color: var(--mr-text-secondary, #cfcfcf);
+}
+
+.mr-options-integration-node-chip.is-detected {
+    border-color: rgba(114, 211, 138, 0.35);
+    color: var(--mr-text, #f3f3f3);
+}
+
+.mr-options-integration-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 12px;
+    padding-top: 8px;
+    border-top: 1px solid var(--mr-border, rgba(255, 255, 255, 0.08));
+}
+
+.mr-options-integration-col-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--mr-text-muted, #9a9a9a);
+    margin-bottom: 6px;
+}
+
+.mr-options-integration-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--mr-text-secondary, #d0d0d0);
+}
+
+.mr-options-integration-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    line-height: 1.4;
+}
+
+.mr-options-integration-bullet {
+    display: inline-flex;
+    flex: 0 0 14px;
+    margin-top: 2px;
+}
+
+.mr-options-integration-bullet svg {
+    width: 14px;
+    height: 14px;
+}
+
+.mr-options-integration-bullet.is-support {
+    color: var(--mr-accent, #72d38a);
+}
+
+.mr-options-integration-bullet.is-limit {
+    color: #e6b85c;
+}

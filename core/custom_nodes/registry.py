@@ -186,3 +186,49 @@ def adapt_custom_node_loaded_model(
     if not adapter or not adapter.adapt_loaded_model:
         return model_name, strength
     return adapter.adapt_loaded_model(reference, model_name, strength)
+
+
+def _get_registered_comfy_node_types() -> Optional[set[str]]:
+    try:
+        import nodes
+
+        mappings = getattr(nodes, "NODE_CLASS_MAPPINGS", None)
+        if isinstance(mappings, dict):
+            return {str(key) for key in mappings}
+    except Exception:
+        pass
+    return None
+
+
+def get_custom_node_integrations() -> List[Dict[str, Any]]:
+    """Return user-facing metadata and runtime availability for custom-node adapters."""
+    registered_nodes = _get_registered_comfy_node_types()
+    integrations: List[Dict[str, Any]] = []
+    for adapter in CUSTOM_NODE_MODEL_ADAPTERS:
+        info = adapter.integration_info
+        if info is None:
+            continue
+        all_node_types = list(
+            dict.fromkeys([*adapter.node_types, *info.extra_node_types])
+        )
+        installed_node_types = (
+            [node_type for node_type in all_node_types if node_type in registered_nodes]
+            if registered_nodes is not None
+            else []
+        )
+        integrations.append(
+            {
+                "adapter_id": adapter.adapter_id,
+                "display_name": info.display_name,
+                "package_name": info.package_name,
+                "repo_url": info.repo_url,
+                "summary": info.summary,
+                "node_types": all_node_types,
+                "supports": list(info.supports),
+                "limitations": list(info.limitations),
+                "installed": bool(installed_node_types),
+                "installed_node_types": installed_node_types,
+                "detection_available": registered_nodes is not None,
+            }
+        )
+    return integrations

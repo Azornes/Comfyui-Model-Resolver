@@ -285,6 +285,13 @@ export const optionsMethods = {
                                     </span>
                                     <span class="mr-options-nav-meta">10</span>
                                 </button>
+                                <button type="button" class="mr-options-nav-btn" data-target="mr-options-section-integrations">
+                                    <span class="mr-options-nav-main">
+                                        <span class="mr-options-nav-icon" aria-hidden="true">${getSvgIcon('network')}</span>
+                                        <span>Integrations</span>
+                                    </span>
+                                    <span class="mr-options-nav-meta">11</span>
+                                </button>
                             </div>
                         </div>
                         <div class="mr-options-actions">
@@ -874,6 +881,39 @@ export const optionsMethods = {
                                 </div>
                             </div>
                         </section>
+                        <section id="mr-options-section-integrations" class="mr-options-card mr-options-section is-hidden">
+                            <div class="mr-options-section-head mr-options-integrations-head">
+                                <div>
+                                    <h4 class="mr-options-section-title">Custom Node Integrations</h4>
+                                    <p class="mr-options-db-message">Overview of dedicated custom-node adapters, automatic widget scanning, supported features, and known limitations.</p>
+                                </div>
+                                <a class="mr-options-inline-link mr-options-integrations-request-link" href="https://github.com/Azornes/Comfyui-Model-Resolver/issues" target="_blank" rel="noopener noreferrer">
+                                    <span>Request node support</span>
+                                    <span aria-hidden="true">${getSvgIcon('externalLink')}</span>
+                                </a>
+                            </div>
+                            <div class="mr-options-grid">
+                                <div class="mr-options-panel">
+                                    <div class="mr-options-integrations-overview">
+                                        <div class="mr-options-integration-overview-card">
+                                            <strong>Automatic INPUT_TYPES Scanner</strong>
+                                            <span>Discovers standard combo model widgets across installed custom nodes automatically.</span>
+                                        </div>
+                                        <div class="mr-options-integration-overview-card">
+                                            <strong>Built-in &amp; V3 Rules</strong>
+                                            <span>Explicit widget mappings for ComfyUI core and V3 <code>define_schema</code> loaders (including <code>H3VideoLoraForImage</code> and <code>MiniMaxH3Loader</code>).</span>
+                                        </div>
+                                        <div class="mr-options-integration-overview-card">
+                                            <strong>Native LoRA Stack Validation</strong>
+                                            <span>Allows disabled missing rows in <code>LoadLoraModel</code> / <code>LoadLoraTextEncoder</code> without blocking queue execution.</span>
+                                        </div>
+                                    </div>
+                                    <div id="mr-options-integrations-list" class="mr-options-integrations-list">
+                                        <div class="mr-options-db-message">Loading custom node integrations...</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
                         <section id="mr-options-section-metadata-audit" class="mr-options-card mr-options-section mr-options-section-fill is-hidden">
                             <div class="mr-options-section-head">
                                 <button id="mr-options-metadata-size-collapse-toggle" type="button" class="mr-options-section-title mr-options-collapse-title" aria-expanded="true" aria-controls="mr-options-metadata-size-controls">
@@ -1194,6 +1234,7 @@ export const optionsMethods = {
         const metadataBuildCollapseToggle = this.contentElement.querySelector('#mr-options-metadata-build-collapse-toggle');
         const metadataBuildControls = this.contentElement.querySelector('#mr-options-metadata-build-controls');
         const metadataBuildStack = this.contentElement.querySelector('.mr-options-build-stack');
+        const integrationsListEl = this.contentElement.querySelector('#mr-options-integrations-list');
         const optionsMain = this.contentElement.querySelector('.mr-options-main');
         const navButtons = Array.from(this.contentElement.querySelectorAll('.mr-options-nav-btn'));
         const optionSections = Array.from(this.contentElement.querySelectorAll('.mr-options-section'));
@@ -3118,6 +3159,91 @@ export const optionsMethods = {
             });
         };
 
+        const renderCustomNodeIntegrations = (integrations = []) => {
+            if (!integrationsListEl) return;
+            if (!Array.isArray(integrations) || !integrations.length) {
+                integrationsListEl.innerHTML = '<div class="mr-options-db-message">No dedicated custom node adapters reported.</div>';
+                return;
+            }
+            const esc = (value) => (typeof this.escapeHtml === 'function' ? this.escapeHtml(value) : escapeHtml(value));
+            integrationsListEl.innerHTML = integrations.map((item) => {
+                const displayName = esc(item.display_name || item.adapter_id || 'Custom Node');
+                const packageName = esc(item.package_name || '');
+                const summary = esc(item.summary || '');
+                const repoUrl = /^https?:\/\//i.test(String(item.repo_url || '').trim())
+                    ? String(item.repo_url).trim()
+                    : '';
+                const detectionAvailable = item.detection_available !== false;
+                const isInstalled = Boolean(item.installed);
+                const statusClass = !detectionAvailable
+                    ? 'is-unknown'
+                    : (isInstalled ? 'is-installed' : 'is-missing');
+                const statusLabel = !detectionAvailable
+                    ? 'Runtime check N/A'
+                    : (isInstalled ? 'Installed' : 'Not detected');
+                const nodeTypes = Array.isArray(item.node_types) ? item.node_types : [];
+                const installedSet = new Set(Array.isArray(item.installed_node_types) ? item.installed_node_types : []);
+                const supports = Array.isArray(item.supports) ? item.supports : [];
+                const limitations = Array.isArray(item.limitations) ? item.limitations : [];
+
+                const nodeBadgesHtml = nodeTypes.map((nodeType) => {
+                    const activeClass = installedSet.has(nodeType) ? ' is-detected' : '';
+                    return `<code class="mr-options-integration-node-chip${activeClass}">${esc(nodeType)}</code>`;
+                }).join('');
+                const supportsHtml = supports.length
+                    ? supports.map(entry => `<li><span class="mr-options-integration-bullet is-support" aria-hidden="true">${getSvgIcon('circleCheckBig')}</span><span>${esc(entry)}</span></li>`).join('')
+                    : '<li class="is-empty"><span>Standard resolver integration.</span></li>';
+                const limitationsHtml = limitations.length
+                    ? limitations.map(entry => `<li><span class="mr-options-integration-bullet is-limit" aria-hidden="true">${getSvgIcon('info')}</span><span>${esc(entry)}</span></li>`).join('')
+                    : '<li class="is-empty"><span>No known integration limitations.</span></li>';
+
+                return `
+                    <article class="mr-options-integration-card" data-adapter-id="${esc(item.adapter_id || '')}">
+                        <div class="mr-options-integration-card-head">
+                            <div class="mr-options-integration-title-wrap">
+                                <h5 class="mr-options-integration-title">${displayName}</h5>
+                                ${packageName ? `<span class="mr-options-integration-pkg">${packageName}</span>` : ''}
+                                <span class="mr-options-integration-status ${statusClass}">${esc(statusLabel)}</span>
+                            </div>
+                            ${repoUrl ? `<a class="mr-options-inline-link mr-options-integration-repo-link" href="${esc(repoUrl)}" target="_blank" rel="noopener noreferrer"><span>GitHub</span><span aria-hidden="true">${getSvgIcon('externalLink')}</span></a>` : ''}
+                        </div>
+                        ${summary ? `<p class="mr-options-integration-summary">${summary}</p>` : ''}
+                        ${nodeBadgesHtml ? `<div class="mr-options-integration-nodes">${nodeBadgesHtml}</div>` : ''}
+                        <div class="mr-options-integration-columns">
+                            <div class="mr-options-integration-col">
+                                <div class="mr-options-integration-col-title">Supported</div>
+                                <ul class="mr-options-integration-list">${supportsHtml}</ul>
+                            </div>
+                            <div class="mr-options-integration-col">
+                                <div class="mr-options-integration-col-title">Notes &amp; Limitations</div>
+                                <ul class="mr-options-integration-list">${limitationsHtml}</ul>
+                            </div>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+        };
+
+        const loadCustomNodeIntegrations = async () => {
+            if (!integrationsListEl) return;
+            if (Array.isArray(this.capabilities?.custom_node_integrations)) {
+                renderCustomNodeIntegrations(this.capabilities.custom_node_integrations);
+                return;
+            }
+            try {
+                if (typeof this.ensureCapabilitiesLoaded === 'function') {
+                    await this.ensureCapabilitiesLoaded();
+                } else {
+                    const data = await this.fetchJson('/model_resolver/capabilities', { silent: true }, 'Load capabilities');
+                    this.capabilities = data && typeof data === 'object' ? data : {};
+                }
+                renderCustomNodeIntegrations(this.capabilities?.custom_node_integrations || []);
+            } catch (error) {
+                console.warn('Model Resolver: failed to load custom node integrations:', error);
+                integrationsListEl.innerHTML = '<div class="mr-options-db-message is-invalid">Could not load custom node integration details.</div>';
+            }
+        };
+
         const setVisibleSection = (targetId) => {
             this._activeOptionsSectionId = targetId;
             optionSections.forEach((section) => {
@@ -3565,6 +3691,9 @@ export const optionsMethods = {
             ? this._activeOptionsSectionId
             : 'mr-options-section-sources';
         setVisibleSection(initialSection);
+        if (initialSection === 'mr-options-section-integrations') {
+            loadCustomNodeIntegrations();
+        }
         if (this._pendingClearCacheStatus && clearAllCacheStatus) {
             setElementStatusText(
                 clearAllCacheStatus,
@@ -3600,6 +3729,8 @@ export const optionsMethods = {
                     loadPopularModelsStatus(false);
                 } else if (targetId === 'mr-options-section-hf') {
                     loadHfIndexStatus();
+                } else if (targetId === 'mr-options-section-integrations') {
+                    loadCustomNodeIntegrations();
                 }
             });
         });

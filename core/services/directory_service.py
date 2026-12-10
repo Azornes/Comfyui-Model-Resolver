@@ -151,6 +151,7 @@ class DirectoryService:
 
     async def get_capabilities(self, request):
         """Get optional source capabilities available in this install."""
+        from ..custom_nodes import get_custom_node_integrations
         from ..type_utils import get_model_category_aliases
         from ..workflow.widgets import NODE_TYPE_MODEL_WIDGET_CATEGORIES
 
@@ -162,6 +163,7 @@ class DirectoryService:
                     "lora_manager_archive": self.is_lora_manager_archive_available(),
                 },
                 "node_rules": NODE_TYPE_MODEL_WIDGET_CATEGORIES,
+                "custom_node_integrations": get_custom_node_integrations(),
             }
         )
 

@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from ..contracts import CustomNodeMetadata, ModelReference, ResolvedModel
 from ..log_system import create_module_logger
 from ..path_utils import get_filename_from_path
-from .base import CustomNodeModelAdapter
+from .base import CustomNodeIntegrationInfo, CustomNodeModelAdapter
 
 log = create_module_logger(__name__)
 
@@ -262,4 +262,26 @@ ADAPTER = CustomNodeModelAdapter(
     update_model_path=update_model_path,
     should_skip_existing=should_skip_existing,
     adapt_loaded_model=adapt_loaded_model,
+    integration_info=CustomNodeIntegrationInfo(
+        display_name="H3 Video / Image LoRA Loader",
+        package_name="H3-Video-LoRA-Loader-for-Image",
+        repo_url="https://github.com/DeepNeuralNerd/H3-Video-LoRA-Loader-for-Image",
+        summary=(
+            "Parses the JSON-serialized loras stack widget on H3VideoLoraStackForImage "
+            "and maps the companion single-LoRA V3 node H3VideoLoraForImage."
+        ),
+        extra_node_types=("H3VideoLoraForImage",),
+        supports=(
+            "Missing Models detection and workflow relinking",
+            "Loaded Models (active, inactive, and live strength updates)",
+            "Selection toolbox (M) popover and node header context menu",
+            "Metadata Transfer (Replace, Merge / Add, Replace + Add)",
+            "Single-LoRA V3 node (H3VideoLoraForImage) with zero-strength skip",
+        ),
+        limitations=(
+            "Row right-click opens H3's built-in row menu; use the node header or M button for Model Resolver actions.",
+            "Applying a relink reconfigures the graph so H3's DOM widget refreshes its rows immediately.",
+            "Disabled rows whose files are missing on disk are hidden from Missing Models.",
+        ),
+    ),
 )

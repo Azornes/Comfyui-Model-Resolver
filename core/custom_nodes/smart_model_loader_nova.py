@@ -23,7 +23,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from ..contracts import CustomNodeMetadata, ModelReference, ResolvedModel
 from ..log_system import create_module_logger
 from ..type_utils import normalize_sha256
-from .base import CustomNodeModelAdapter
+from .base import CustomNodeIntegrationInfo, CustomNodeModelAdapter
 
 log = create_module_logger(__name__)
 
@@ -304,4 +304,23 @@ ADAPTER = CustomNodeModelAdapter(
     update_model_path=update_model_path,
     should_skip_existing=should_skip_existing,
     adapt_loaded_model=adapt_loaded_model,
+    integration_info=CustomNodeIntegrationInfo(
+        display_name="Smart Model Loader Nova [SML2]",
+        package_name="ComfyUI_SmartModelLoader_Nova",
+        repo_url="https://github.com/r-vage/ComfyUI_SmartModelLoader_Nova",
+        summary=(
+            "Parses the canonical JSON configuration widget across checkpoints, "
+            "diffusion models, text encoders, VAEs, and LoRAs."
+        ),
+        supports=(
+            "Missing Models detection and workflow relinking across all SML2 resource roles",
+            "Embedded SHA-256 hash lookup and hash updates on relink",
+            "Loaded Models display (including inactive LoRA entries)",
+            "Preserves canonical key-sorted JSON configuration formatting",
+        ),
+        limitations=(
+            "No live frontend canvas watcher yet (re-open or refresh to reflect manual node edits).",
+            "Metadata Transfer (Replace / Merge / Replace+Add and strength/active copy) is not implemented yet.",
+        ),
+    ),
 )

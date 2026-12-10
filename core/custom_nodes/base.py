@@ -8,6 +8,30 @@ from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
 from ..contracts import CustomNodeMetadata, ModelReference, ResolvedModel
 
 
+@dataclass(frozen=True)
+class CustomNodeIntegrationInfo:
+    """User-facing documentation metadata for a custom-node integration."""
+
+    display_name: str
+    package_name: str
+    repo_url: str = ""
+    summary: str = ""
+    extra_node_types: Tuple[str, ...] = ()
+    supports: Tuple[str, ...] = ()
+    limitations: Tuple[str, ...] = ()
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "display_name": self.display_name,
+            "package_name": self.package_name,
+            "repo_url": self.repo_url,
+            "summary": self.summary,
+            "extra_node_types": list(self.extra_node_types),
+            "supports": list(self.supports),
+            "limitations": list(self.limitations),
+        }
+
+
 class AnalyzeReferencesCallback(Protocol):
     """Typed callback used to extract references from a serialized node."""
 
@@ -47,6 +71,7 @@ class CustomNodeModelAdapter:
     adapt_loaded_model: Optional[
         Callable[[ModelReference, str, Any], Tuple[str, Any]]
     ] = None
+    integration_info: Optional[CustomNodeIntegrationInfo] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.adapter_id, str):
