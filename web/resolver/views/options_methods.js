@@ -3331,12 +3331,6 @@ export const optionsMethods = {
                     ? limitations.map(entry => `<li><span class="mr-options-integration-bullet is-limit" aria-hidden="true">${getSvgIcon('info')}</span><span>${esc(entry)}</span></li>`).join('')
                     : '<li class="is-empty"><span>No known integration limitations.</span></li>';
 
-                const previewLine = summary || (
-                    nodeTypes.length
-                        ? `${nodeTypes.length} supported node${nodeTypes.length === 1 ? '' : 's'}`
-                        : ''
-                );
-
                 return `
                     <article class="mr-options-integration-item" data-adapter-id="${esc(item.adapter_id || '')}" data-installed="${isInstalled ? 'true' : 'false'}">
                         <div class="mr-options-integration-row-head">
@@ -3344,7 +3338,6 @@ export const optionsMethods = {
                                 <span class="mr-options-collapse-chevron" aria-hidden="true">${getSvgIcon('chevronDown')}</span>
                                 <span class="mr-options-integration-row-main">
                                     <span class="mr-options-integration-title">${displayName}</span>
-                                    ${previewLine ? `<span class="mr-options-integration-meta">${previewLine}</span>` : ''}
                                 </span>
                             </button>
                             <div class="mr-options-integration-row-actions">

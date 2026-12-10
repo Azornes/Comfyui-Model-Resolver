@@ -12847,8 +12847,8 @@ a.mr-image-preview-resource-name:hover {
 }
 
 .mr-options-integration-row-main {
-    display: grid;
-    gap: 2px;
+    display: flex;
+    align-items: center;
     min-width: 0;
 }
 
@@ -12865,6 +12865,9 @@ a.mr-image-preview-resource-name:hover {
     font-size: var(--mr-font-md, 13px);
     font-weight: 600;
     color: var(--mr-text, #f3f3f3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .mr-options-integration-pkg {
@@ -12874,18 +12877,6 @@ a.mr-image-preview-resource-name:hover {
     align-items: center;
     gap: 5px;
     margin-right: 4px;
-}
-
-.mr-options-integration-meta {
-    font-size: 12px;
-    color: var(--mr-text-muted, #9a9a9a);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.mr-options-integration-toggle[aria-expanded="true"] .mr-options-integration-meta {
-    display: none;
 }
 
 .mr-options-integration-status {
