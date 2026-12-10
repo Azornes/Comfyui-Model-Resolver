@@ -243,15 +243,14 @@ ADAPTER = CustomNodeModelAdapter(
         package_name="ComfyUI-Lora-Manager",
         repo_url="https://github.com/willmiao/ComfyUI-Lora-Manager",
         summary=(
-            "Reads and updates Lora Manager's loras list widget (extensionless names) "
-            "while synchronizing the companion <lora:...> text widget."
+            "Supports Lora Loader V2, Lora Loader, and Lora Stacker nodes with <lora:...> tag sync."
         ),
         supports=(
             "Missing Models detection and workflow relinking",
-            "Loaded Models and live widget list/strength observation",
+            "Loaded Models and live LoRA list/strength updates",
             "Selection toolbox (M) popover and node context menu",
             "Metadata Transfer (Replace, Merge / Add, Replace + Add)",
-            "Companion <lora:name:strength> text widget and named mirror sync",
+            "Syncs LoRA names and <lora:name:strength> tags automatically",
         ),
         limitations=(
             "Disabled or zero-strength LoRA entries are skipped during workflow analysis.",

@@ -12244,14 +12244,23 @@ a.mr-image-preview-resource-name:hover {
 .mr-options-integration-repo-link {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
+    line-height: 1;
     white-space: nowrap;
+}
+
+.mr-options-integrations-request-link > span,
+.mr-options-integration-repo-link > span {
+    display: inline-flex;
+    align-items: center;
+    line-height: 1;
 }
 
 .mr-options-integrations-request-link svg,
 .mr-options-integration-repo-link svg {
-    width: 13px;
-    height: 13px;
+    display: block;
+    width: 12px;
+    height: 12px;
 }
 
 .mr-options-integrations-subhead {

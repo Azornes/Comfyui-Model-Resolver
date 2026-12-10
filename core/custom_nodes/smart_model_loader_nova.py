@@ -309,18 +309,17 @@ ADAPTER = CustomNodeModelAdapter(
         package_name="ComfyUI_SmartModelLoader_Nova",
         repo_url="https://github.com/r-vage/ComfyUI_SmartModelLoader_Nova",
         summary=(
-            "Parses the canonical JSON configuration widget across checkpoints, "
-            "diffusion models, text encoders, VAEs, and LoRAs."
+            "Supports SML2 all-in-one loaders for checkpoints, UNETs, text encoders, VAEs, and LoRAs."
         ),
         supports=(
-            "Missing Models detection and workflow relinking across all SML2 resource roles",
-            "Embedded SHA-256 hash lookup and hash updates on relink",
+            "Missing Models detection and workflow relinking across all SML2 model types",
+            "Embedded SHA-256 hash lookup and automatic hash updates on relink",
             "Loaded Models display (including inactive LoRA entries)",
-            "Preserves canonical key-sorted JSON configuration formatting",
+            "Preserves SML2 node configuration formatting on updates",
         ),
         limitations=(
-            "No live frontend canvas watcher yet (re-open or refresh to reflect manual node edits).",
-            "Metadata Transfer (Replace / Merge / Replace+Add and strength/active copy) is not implemented yet.",
+            "Manual edits on the node require refreshing or reopening Model Resolver to update Loaded Models.",
+            "Metadata Transfer (Replace / Merge / Replace+Add) is not supported yet.",
         ),
     ),
 )

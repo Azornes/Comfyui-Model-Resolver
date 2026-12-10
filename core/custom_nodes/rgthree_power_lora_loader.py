@@ -14,8 +14,7 @@ ADAPTER = CustomNodeModelAdapter(
         package_name="rgthree-comfy",
         repo_url="https://github.com/rgthree/rgthree-comfy",
         summary=(
-            "Integrates dynamic lora_N dictionary widgets via nested_key matching "
-            "and observes canvas mutations for live Loaded Models updates."
+            "Supports dynamic rgthree Power Lora stacks with live detection, relinking, and strength sync."
         ),
         supports=(
             "Missing Models detection and workflow relinking",
