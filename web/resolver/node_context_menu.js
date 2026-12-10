@@ -137,6 +137,25 @@ export function getResolvedModelsForNode(data = {}, nodeId, scope = {}) {
     });
 }
 
+export function getMissingModelsForNode(data = {}, nodeId, scope = {}) {
+    const nodeReference = {
+        node_id: nodeId,
+        is_top_level: scope.is_top_level,
+        subgraph_id: scope.subgraph_id,
+    };
+
+    const directMissing = getMissingModelReferences(data)
+        .filter(model => matchesWorkflowModelReference(model, nodeReference));
+    if (!scope.is_subgraph_instance) {
+        return sortResolvedModels(directMissing);
+    }
+
+    return getModelsForSubgraphInstance(data, nodeId, scope, {
+        directModels: [],
+        includeMissing: true,
+    }).filter(model => model?.exists === false || model?.resolution_pending === true);
+}
+
 export function getImmediateModelsForNode(data = {}, node = {}, scope = {}) {
     if (scope.is_subgraph_instance) {
         return getModelsForSubgraphInstance(data, node?.id, scope, {

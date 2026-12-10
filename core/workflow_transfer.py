@@ -10,10 +10,8 @@ from typing import Any, Dict, List, Optional
 
 from .contracts import ModelReference, Resolution, ResolvedModel
 from .custom_nodes import get_custom_node_resolution_metadata
-from .custom_nodes.h3_lora_stack import (
-    _dump_rows as _dump_h3_lora_rows,
-    _load_rows as _load_h3_lora_rows,
-)
+from .custom_nodes.h3_lora_stack import _dump_rows as _dump_h3_lora_rows
+from .custom_nodes.h3_lora_stack import _load_rows as _load_h3_lora_rows
 from .path_utils import get_filename_from_path
 from .type_utils import CATEGORY_MAP, normalize_category_token
 from .workflow import dynamic_widgets
@@ -307,6 +305,37 @@ def _select_source_for_reference(
     return category_sources[position] if position < len(category_sources) else None
 
 
+def _update_h3_lora_stack_row_field(
+    node: Dict[str, Any],
+    reference: ModelReference,
+    field_name: str,
+    field_value: Any,
+    fallback_identity: Optional[str] = None,
+) -> bool:
+    widgets_values = node.get("widgets_values", [])
+    if not isinstance(widgets_values, list) or not widgets_values:
+        return False
+    rows, stored_as_string = _load_h3_lora_rows(widgets_values[0])
+    if rows is None:
+        return False
+    target_identities = {
+        identity
+        for identity in (
+            _normalize_identity(reference.original_path),
+            _normalize_identity(fallback_identity),
+        )
+        if identity
+    }
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if _normalize_identity(row.get("name")) in target_identities:
+            row[field_name] = field_value
+            _set_h3_lora_stack_rows(node, rows, stored_as_string)
+            return True
+    return False
+
+
 def _set_lora_strength(
     node: Dict[str, Any],
     reference: ModelReference,
@@ -331,30 +360,16 @@ def _set_lora_strength(
         _set_named_lora_strength(node, reference, strength)
         return True
 
-    if adapter_id == "h3-lora-stack" or node.get("type") == _H3_LORA_STACK_NODE_TYPE:
-        if not widgets_values:
-            return False
-        rows, stored_as_string = _load_h3_lora_rows(widgets_values[0])
-        if rows is None:
-            return False
-        target_identities = {
-            identity
-            for identity in (
-                _normalize_identity(reference.original_path),
-                _normalize_identity(fallback_identity),
-            )
-            if identity
-        }
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            if _normalize_identity(row.get("name")) in target_identities:
-                row["strength"] = strength
-                _set_h3_lora_stack_rows(node, rows, stored_as_string)
-                return True
-        return False
-
     adapter_id = reference.extra_value("custom_node_adapter")
+    if adapter_id == "h3-lora-stack" or node.get("type") == _H3_LORA_STACK_NODE_TYPE:
+        return _update_h3_lora_stack_row_field(
+            node,
+            reference,
+            "strength",
+            strength,
+            fallback_identity=fallback_identity,
+        )
+
     if adapter_id == "lora-manager" or node.get("type") in _LORA_MANAGER_NODE_TYPES:
         if len(widgets_values) <= 2 or not isinstance(widgets_values[2], list):
             return False
@@ -455,29 +470,6 @@ def _set_lora_active(
         return False
     value = widgets_values[widget_index]
     nested_key = reference.extra_value("nested_key")
-    if adapter_id == "h3-lora-stack" or node.get("type") == _H3_LORA_STACK_NODE_TYPE:
-        if not widgets_values:
-            return False
-        rows, stored_as_string = _load_h3_lora_rows(widgets_values[0])
-        if rows is None:
-            return False
-        target_identities = {
-            identity
-            for identity in (
-                _normalize_identity(reference.original_path),
-                _normalize_identity(fallback_identity),
-            )
-            if identity
-        }
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            if _normalize_identity(row.get("name")) in target_identities:
-                row["strength"] = strength
-                _set_h3_lora_stack_rows(node, rows, stored_as_string)
-                return True
-        return False
-
     adapter_id = reference.extra_value("custom_node_adapter")
 
     if nested_key == "lora" and isinstance(value, dict):
@@ -497,27 +489,13 @@ def _set_lora_active(
         return True
 
     if adapter_id == "h3-lora-stack" or node.get("type") == _H3_LORA_STACK_NODE_TYPE:
-        if not widgets_values:
-            return False
-        rows, stored_as_string = _load_h3_lora_rows(widgets_values[0])
-        if rows is None:
-            return False
-        target_identities = {
-            identity
-            for identity in (
-                _normalize_identity(reference.original_path),
-                _normalize_identity(fallback_identity),
-            )
-            if identity
-        }
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            if _normalize_identity(row.get("name")) in target_identities:
-                row["enabled"] = active
-                _set_h3_lora_stack_rows(node, rows, stored_as_string)
-                return True
-        return False
+        return _update_h3_lora_stack_row_field(
+            node,
+            reference,
+            "enabled",
+            active,
+            fallback_identity=fallback_identity,
+        )
 
     if adapter_id != "lora-manager" and node.get("type") not in _LORA_MANAGER_NODE_TYPES:
         return False

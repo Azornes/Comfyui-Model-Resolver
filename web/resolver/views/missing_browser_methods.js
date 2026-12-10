@@ -465,7 +465,14 @@ export const missingBrowserMethods = {
         options = {}
     ) {
         const selected = this.getResolvedWorkflowModels(data)
-            .find(model => matchesWorkflowModelReference(model, reference));
+            .find(model => matchesWorkflowModelReference(model, reference))
+            || (data.missing_models || []).find(model => (
+                matchesWorkflowModelReference(model, reference)
+                || (
+                    Array.isArray(model?.all_node_refs)
+                    && model.all_node_refs.some(ref => matchesWorkflowModelReference(ref, reference))
+                )
+            ));
         if (!selected || !this.contentElement) return null;
 
         const selectedKey = this.getMissingModelKey(selected);

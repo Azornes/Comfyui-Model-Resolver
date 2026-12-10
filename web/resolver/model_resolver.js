@@ -18,6 +18,7 @@ import {
 import {
     buildModelResolverNodeMenu,
     getImmediateModelsForNode,
+    getMissingModelsForNode,
     getResolvedModelFilename,
     getResolvedModelsForNode,
     isExistingResolvedModel,
@@ -28,6 +29,7 @@ import { NodeModelPopover } from "./node_popover.js";
 import { addModelLoaderToCanvas } from "./utils/canvas_node_utils.js";
 import {
     getCustomNodeModelAdapter,
+    getCustomNodeModelEntries,
     getCustomNodeModelListSignature as createCustomNodeModelListSignature,
     getCustomNodeModelStrengthSignature as createCustomNodeModelStrengthSignature,
     isCustomNodeModelWidget as matchesCustomNodeModelWidget,
@@ -550,10 +552,46 @@ export class ModelResolver {
         }
 
         let models = this.getResolvedModelsForNodeContextMenu(node);
+        let analysisData = null;
         if (!models || models.length === 0) {
-            const data = await this.ensureCurrentNodeContextAnalysis();
-            if (data) {
+            analysisData = await this.ensureCurrentNodeContextAnalysis();
+            if (analysisData) {
                 models = this.getResolvedModelsForNodeContextMenu(node);
+            }
+        }
+
+        if (!models || models.length === 0) {
+            const { workflow, signature } = this.getNodeContextWorkflowState();
+            const currentData = analysisData || this.getCurrentNodeContextAnalysis(signature);
+            if (currentData) {
+                const scope = this.getNodeContextScope(node, workflow);
+                const missingModels = getMissingModelsForNode(currentData, node?.id, scope);
+                if (missingModels.length > 0) {
+                    models = missingModels;
+                }
+            }
+        }
+
+        if (!models || models.length === 0) {
+            const customAdapter = getCustomNodeModelAdapter(node);
+            const customEntries = customAdapter ? getCustomNodeModelEntries(node) : [];
+            if (customEntries.length > 0) {
+                const customWidgetIndex = customAdapter.id === 'h3-lora-stack'
+                    ? 0
+                    : (customAdapter.id === 'lora-manager' ? 2 : undefined);
+                models = customEntries.map(entry => ({
+                    name: entry.identity,
+                    filename: getResolvedModelFilename({ original_path: entry.identity }),
+                    original_path: entry.identity,
+                    category: customAdapter.category || 'loras',
+                    widget_name: customAdapter.id === 'h3-lora-stack' ? 'loras' : undefined,
+                    ...(customWidgetIndex !== undefined ? { widget_index: customWidgetIndex } : {}),
+                    node_id: node.id,
+                    custom_node_adapter: customAdapter.id,
+                    custom_node_original_identity: entry.identity,
+                    exists: false,
+                    resolution_pending: true,
+                }));
             }
         }
 
@@ -586,7 +624,10 @@ export class ModelResolver {
         const owner = this;
         const handlers = {
             showInResolver: async (model) => {
-                const resolvedModel = await owner.resolveNodeContextMenuModel(model);
+                const resolvedModel = await owner.resolveNodeContextMenuModel(model, {
+                    includeMissing: true,
+                    silentMissingNotification: true,
+                });
                 if (resolvedModel) {
                     if (!owner.dialog) {
                         owner.dialog = new ResolverManagerDialog();
@@ -832,7 +873,10 @@ export class ModelResolver {
         return this.getCurrentNodeContextAnalysis(signature);
     }
 
-    async resolveNodeContextMenuModel(model) {
+    async resolveNodeContextMenuModel(
+        model,
+        { includeMissing = false, silentMissingNotification = false } = {},
+    ) {
         if (!model?.resolution_pending) return model;
 
         const data = await this.ensureCurrentNodeContextAnalysis();
@@ -840,11 +884,27 @@ export class ModelResolver {
             .filter(candidate => isExistingResolvedModel(candidate))
             .find(candidate => matchesWorkflowModelReference(candidate, model));
 
-        if (!resolvedModel) {
-            showNotification('The selected model could not be resolved after the workflow update.', 'warning');
-            return null;
+        if (resolvedModel) {
+            return resolvedModel;
         }
-        return resolvedModel;
+
+        if (includeMissing) {
+            const missingMatch = (data?.missing_models || []).find(candidate => (
+                matchesWorkflowModelReference(candidate, model)
+                || (
+                    Array.isArray(candidate?.all_node_refs)
+                    && candidate.all_node_refs.some(ref => matchesWorkflowModelReference(ref, model))
+                )
+            ));
+            if (missingMatch) {
+                return missingMatch;
+            }
+        }
+
+        if (!silentMissingNotification) {
+            showNotification('The selected model could not be resolved after the workflow update.', 'warning');
+        }
+        return null;
     }
 
     configureNodeContextMenu(nodeType) {

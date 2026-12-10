@@ -54,9 +54,10 @@ def _is_row_enabled(row: Dict[str, Any]) -> bool:
         return False
     if isinstance(enabled, (int, float)) and enabled == 0:
         return False
-    if isinstance(enabled, str) and enabled.strip().lower() in ("false", "0", "off", "disable", "disabled"):
-        return False
-    return True
+    return not (
+        isinstance(enabled, str)
+        and enabled.strip().lower() in ("false", "0", "off", "disable", "disabled")
+    )
 
 
 def _row_strength(row: Dict[str, Any]) -> float:
@@ -103,11 +104,9 @@ def analyze_references(
         name = _row_name(row)
         if not name:
             continue
-        if not _is_row_enabled(row):
-            continue
+        enabled = _is_row_enabled(row)
         strength = _row_strength(row)
-        if strength == 0.0:
-            continue
+        is_row_active = enabled and strength != 0.0
 
         resolved = try_resolve_model_path(
             name,
@@ -122,7 +121,13 @@ def analyze_references(
             full_path = None
             exists = False
 
-        log.debug(f"H3 LoRA stack entry {name}: exists={exists}, path={full_path}")
+        # Skip missing disabled/zero-strength rows so they are not flagged in
+        # Missing Models, while keeping existing disabled rows for Loaded Models
+        # (Inactive) and node popover/context menu inspection.
+        if not is_row_active and not exists:
+            continue
+
+        log.debug(f"H3 LoRA stack entry {name}: exists={exists}, active={is_row_active}, path={full_path}")
         references.append(
             ModelReference.from_mapping(
                 {
@@ -133,7 +138,7 @@ def analyze_references(
                     "original_path": name,
                     "name": name,
                     "strength": strength,
-                    "active": True,
+                    "active": is_row_active,
                     "node_title": node_title,
                     "category": category or "loras",
                     "category_hints": ["loras"],
