@@ -441,3 +441,99 @@ test('loadExportTab extracts full_path from exact missing matches and deduplicat
     assert.equal(content.querySelectorAll('[data-export-hash]').length, 2, 'Both models have resolved disk paths for Find by hash');
     assert.equal(content.querySelectorAll('.mr-export-meta-pill').length, 0, 'Neither entry should show Not on disk or duplicate 2 nodes');
 });
+
+test('loadExportTab merges duplicate files sharing full_path and offers selectable alternative source chips', async () => {
+    setupDom();
+    const content = document.createElement('div');
+    document.body.appendChild(content);
+    const workflow = { nodes: [{ id: 20 }, { id: 21 }] };
+
+    const dialog = {
+        ...tabsExportMethods,
+        ...workflowStateMethods,
+        contentElement: content,
+        activeTab: 'export',
+        activeWorkflowRouteKey: 'main-route',
+        activeWorkflowSignature: 'sig-alts',
+        getCurrentWorkflow: () => workflow,
+        getWorkflowSignature: () => 'sig-alts',
+        getActiveWorkflowRouteKey: () => 'main-route',
+        missingModels: [],
+        workflowLoadedModelCaches: new Map([
+            ['main-route\nsig-alts', {
+                signature: 'sig-alts',
+                data: {
+                    loaded_models: [
+                        {
+                            original_path: 'minimax_h3_image_pruned_int8_convrot.safetensors',
+                            category: 'diffusion_models',
+                            node_id: 20,
+                            resolved_path: 'E:/models/diffusion_models/MINIMAXH3/minimax_h3_image_pruned_int8_convrot.safetensors',
+                            download_url: 'https://huggingface.co/wangpj/H3-image-comfy/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors',
+                            source: 'civarchive',
+                            url_source: 'civarchive_metadata'
+                        },
+                        {
+                            original_path: 'MINIMAXH3/minimax_h3_image_pruned_int8_convrot.safetensors',
+                            category: 'diffusion_models',
+                            node_id: 21,
+                            resolved_path: 'E:/models/diffusion_models/MINIMAXH3/minimax_h3_image_pruned_int8_convrot.safetensors',
+                            workflow_url: 'https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors'
+                        }
+                    ],
+                    total: 2
+                }
+            }]
+        ]),
+        fetchJson: async (endpoint) => {
+            if (endpoint === '/model_resolver/export/lookup') {
+                return {
+                    links: [
+                        {
+                            url: 'https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors',
+                            source: 'workflow',
+                            url_source: 'workflow',
+                            match_type: 'exact',
+                            alternatives: [
+                                {
+                                    url: 'https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors',
+                                    source: 'workflow',
+                                    url_source: 'workflow',
+                                    match_type: 'exact'
+                                },
+                                {
+                                    url: 'https://huggingface.co/wangpj/H3-image-comfy/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors',
+                                    source: 'civarchive',
+                                    url_source: 'civarchive_metadata',
+                                    match_type: 'metadata'
+                                }
+                            ]
+                        }
+                    ]
+                };
+            }
+            return {};
+        },
+    };
+
+    await dialog.loadExportTab(workflow);
+
+    // Merged into a single card preferring the subfolder path
+    assert.equal(content.querySelectorAll('[data-export-row]').length, 1);
+    assert.equal(content.querySelector('.mr-export-subpath')?.textContent, 'MINIMAXH3/');
+
+    const altChips = content.querySelectorAll('[data-export-alt-select="0"]');
+    assert.equal(altChips.length, 2, 'Renders both candidate source chips');
+
+    // Switch primary link to the second source chip
+    altChips[1].click();
+    assert.equal(
+        content.querySelector('[data-export-url="0"]')?.value,
+        'https://huggingface.co/wangpj/H3-image-comfy/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors'
+    );
+    assert.equal(content.querySelector('[data-export-source="0"]')?.textContent, 'CivArchive · saved metadata');
+
+    // Remove the first alternative chip -> single remaining link hides the alternative strip
+    content.querySelectorAll('[data-export-alt-remove="0"]')[0].click();
+    assert.equal(content.querySelector('[data-export-alts="0"]')?.style.display, 'none');
+});

@@ -194,6 +194,85 @@ export const tabsExportMethods = {
         return merged;
     },
 
+    describeExportSource(link) {
+        if (!link || !link.url) return '';
+        const label = EXPORT_SOURCE_LABELS[link.url_source] || EXPORT_SOURCE_LABELS[link.source] || link.source || '';
+        return `${label}${link.match_type === 'hash' && !label.includes('hash') ? ' · hash match' : ''}`;
+    },
+
+    formatExportUrlHostHint(url) {
+        const raw = String(url || '').trim();
+        if (!raw) return '';
+        try {
+            const parsed = new URL(raw);
+            const parts = parsed.pathname.split('/').filter(Boolean);
+            const host = parsed.hostname.replace(/^www\./, '');
+            if (host.includes('huggingface.co') && parts.length >= 2) {
+                return `${parts[0]}/${parts[1]}`;
+            }
+            if (host.includes('civitai.com')) {
+                const fileId = parsed.searchParams.get('fileId');
+                const modelId = parts[parts.length - 1];
+                if (modelId) {
+                    return fileId ? `civitai #${modelId} (${fileId})` : `civitai #${modelId}`;
+                }
+            }
+            const tail = parts.slice(0, 2).join('/');
+            return tail ? `${host}/${tail}` : host;
+        } catch {
+            return raw.length > 36 ? `${raw.slice(0, 33)}...` : raw;
+        }
+    },
+
+    mergeExportLinkAlternatives(existingAlternatives = [], incomingLinks = []) {
+        const merged = [];
+        const seen = new Set();
+        const addCandidate = (cand) => {
+            if (!cand || !cand.url) return;
+            const url = String(cand.url).trim();
+            if (!url || seen.has(url)) return;
+            seen.add(url);
+            merged.push({
+                url,
+                source: cand.source || '',
+                url_source: cand.url_source || '',
+                match_type: cand.match_type || ''
+            });
+        };
+        for (const item of [...existingAlternatives, ...incomingLinks]) {
+            if (!item) continue;
+            if (Array.isArray(item.alternatives)) {
+                item.alternatives.forEach(addCandidate);
+            }
+            addCandidate(item);
+        }
+        return merged;
+    },
+
+    buildExportAlternativesHtml(index, link, activeUrl = '') {
+        const alts = Array.isArray(link?.alternatives) ? link.alternatives : [];
+        const normalizedActive = String(activeUrl || link?.url || '').trim();
+        const hasMultiple = alts.length > 1 || (alts.length === 1 && normalizedActive && alts[0].url !== normalizedActive);
+        if (!hasMultiple) return '';
+
+        const chips = alts.map((alt, altIdx) => {
+            const isActive = alt.url === normalizedActive;
+            const label = this.describeExportSource(alt) || 'link';
+            const hint = this.formatExportUrlHostHint(alt.url);
+            return `
+                <div class="mr-export-alt-chip ${isActive ? 'is-active' : ''}">
+                    <button type="button" class="mr-export-alt-btn" data-export-alt-select="${index}" data-export-alt-idx="${altIdx}" title="${escapeHtml(alt.url)}">
+                        <span class="mr-export-alt-source">${escapeHtml(label)}</span>
+                        ${hint ? `<span class="mr-export-alt-host">${escapeHtml(hint)}</span>` : ''}
+                    </button>
+                    <button type="button" class="mr-export-alt-remove" data-export-alt-remove="${index}" data-export-alt-idx="${altIdx}" title="Remove this link option" aria-label="Remove alternative link">×</button>
+                </div>
+            `;
+        }).join('');
+
+        return `<span class="mr-export-alts-label">Sources (${alts.length}):</span>${chips}`;
+    },
+
     getExportSourceBadgeTone(link, isPending = false) {
         if (isPending && !link?.url) return 'is-pending';
         if (!link?.url) return 'is-missing';
@@ -204,17 +283,35 @@ export const tabsExportMethods = {
     },
 
     collectExportModels(entries, inputOf) {
-        return entries.map((entry, index) => ({
-            entry,
-            name: entry.original_path,
-            directory: entry.category,
-            url: (inputOf(index)?.value || '').trim()
-        }));
+        const keyOf = (entry) => `${entry.category}|${entry.original_path}`;
+        return entries.map((entry, index) => {
+            const url = (inputOf(index)?.value || '').trim();
+            const link = this.exportLinks?.[keyOf(entry)];
+            const alternatives = Array.isArray(link?.alternatives) ? link.alternatives : [];
+            const alternative_urls = alternatives
+                .filter((alt) => alt?.url && alt.url !== url)
+                .map((alt) => ({
+                    url: alt.url,
+                    label: this.describeExportSource(alt) || this.formatExportUrlHostHint(alt.url)
+                }));
+            return {
+                entry,
+                name: entry.original_path,
+                directory: entry.category,
+                url,
+                alternative_urls
+            };
+        });
     },
 
     async buildExportMarkdown(models) {
         const payload = {
-            models: models.map(({ name, url, directory }) => ({ name, url, directory }))
+            models: models.map(({ name, url, directory, alternative_urls }) => ({
+                name,
+                url,
+                directory,
+                ...(Array.isArray(alternative_urls) && alternative_urls.length ? { alternative_urls } : {})
+            }))
         };
         const data = this.fetchJson
             ? await this.fetchJson('/model_resolver/export/markdown', {
@@ -299,11 +396,49 @@ export const tabsExportMethods = {
         const entries = [];
         const entriesByKey = new Map();
 
-        const mergeEntry = (existing, item, fullPath) => {
+        const collectItemCandidateLinks = (item) => {
+            const list = [];
+            if (item?.workflow_url) {
+                list.push({
+                    url: item.workflow_url,
+                    source: 'workflow',
+                    url_source: 'workflow',
+                    match_type: 'exact'
+                });
+            }
+            if (item?.download_url) {
+                list.push({
+                    url: item.download_url,
+                    source: item.source || 'metadata',
+                    url_source: item.url_source || 'saved_metadata',
+                    match_type: 'metadata'
+                });
+            }
+            if (Array.isArray(item?.alternatives)) {
+                list.push(...item.alternatives);
+            }
+            return list;
+        };
+
+        const toNodeRefs = (item, fallbackPath) => (item.all_node_refs || [item]).map((ref) => ({
+            ...ref,
+            original_path: ref.original_path || fallbackPath
+        }));
+
+        const mergeEntry = (existing, item, fullPath, originalPath) => {
             const existingRefs = existing.all_node_refs || [existing];
-            const newRefs = item.all_node_refs || [item];
+            const newRefs = toNodeRefs(item, originalPath);
             existing.all_node_refs = this.mergeExportNodeRefs(existingRefs, newRefs);
             if (!existing.full_path && fullPath) existing.full_path = fullPath;
+
+            // Prefer path with subfolder (e.g. "MINIMAXH3/model.safetensors" over bare "model.safetensors")
+            const existingHasFolder = existing.original_path.includes('/') || existing.original_path.includes('\\');
+            const incomingHasFolder = originalPath.includes('/') || originalPath.includes('\\');
+            if (!existingHasFolder && incomingHasFolder) {
+                existing.original_path = originalPath;
+                entriesByKey.set(`${existing.category}|${originalPath}`, existing);
+            }
+
             if (!existing.workflow_url && item.workflow_url) existing.workflow_url = item.workflow_url;
             if (!existing.workflow_sha256 && item.workflow_sha256) existing.workflow_sha256 = item.workflow_sha256;
             if (!existing.sha256 && item.sha256) existing.sha256 = item.sha256;
@@ -311,6 +446,10 @@ export const tabsExportMethods = {
             if (!existing.source_url && item.source_url) existing.source_url = item.source_url;
             if (!existing.source && item.source) existing.source = item.source;
             if (!existing.url_source && item.url_source) existing.url_source = item.url_source;
+            existing.candidate_links = this.mergeExportLinkAlternatives(
+                existing.candidate_links,
+                collectItemCandidateLinks(item)
+            );
         };
 
         const addOrMergeItem = (item, { fromMissing = false } = {}) => {
@@ -320,20 +459,22 @@ export const tabsExportMethods = {
 
             const key = `${category}|${originalPath}`;
             const fullPath = this.extractExportFullPath(item);
+            const normalizedFullPath = fullPath ? fullPath.replace(/\\/g, '/').toLowerCase() : '';
 
             let existing = entriesByKey.get(key);
-            if (!existing && fromMissing) {
+            if (!existing) {
                 const itemBasename = this.splitExportPath(originalPath).filename.toLowerCase();
                 const itemRefs = item.all_node_refs || [item];
                 const itemRefIds = new Set(itemRefs.map((ref) => this.getExportNodeRefIdentity(ref)).filter(Boolean));
-                const normalizedFullPath = fullPath ? fullPath.replace(/\\/g, '/').toLowerCase() : '';
 
                 existing = entries.find((entry) => {
                     if ((entry.category || 'unknown') !== category) return false;
+                    // Same resolved physical file on disk in the same category
                     if (normalizedFullPath && entry.full_path
                         && entry.full_path.replace(/\\/g, '/').toLowerCase() === normalizedFullPath) {
                         return true;
                     }
+                    if (!fromMissing) return false;
                     const entryBasename = this.splitExportPath(entry.original_path).filename.toLowerCase();
                     if (entryBasename !== itemBasename) return false;
                     if (itemRefIds.size === 0) return false;
@@ -345,7 +486,7 @@ export const tabsExportMethods = {
             }
 
             if (existing) {
-                mergeEntry(existing, item, fullPath);
+                mergeEntry(existing, item, fullPath, originalPath);
                 return;
             }
 
@@ -354,7 +495,8 @@ export const tabsExportMethods = {
                 original_path: originalPath,
                 category: category,
                 full_path: fullPath,
-                all_node_refs: this.mergeExportNodeRefs([], item.all_node_refs || [item])
+                all_node_refs: this.mergeExportNodeRefs([], toNodeRefs(item, originalPath)),
+                candidate_links: this.mergeExportLinkAlternatives([], collectItemCandidateLinks(item))
             };
             entriesByKey.set(key, entry);
             entries.push(entry);
@@ -391,14 +533,12 @@ export const tabsExportMethods = {
             const cached = this.exportLinks[key];
             if (entry.workflow_url && (!cached || (cached.source !== 'manual' && !cached.url))) {
                 delete this.exportLinks[key];
+            } else if (cached && Array.isArray(entry.candidate_links) && entry.candidate_links.length) {
+                cached.alternatives = this.mergeExportLinkAlternatives(cached.alternatives, entry.candidate_links);
             }
         }
 
-        const describe = (link) => {
-            if (!link || !link.url) return '';
-            const label = EXPORT_SOURCE_LABELS[link.url_source] || EXPORT_SOURCE_LABELS[link.source] || link.source || '';
-            return `${label}${link.match_type === 'hash' && !label.includes('hash') ? ' · hash match' : ''}`;
-        };
+        const describe = (link) => this.describeExportSource(link);
 
         const loadOption = (name) => {
             try {
@@ -483,6 +623,7 @@ export const tabsExportMethods = {
                 const rowTone = link?.url ? 'is-linked' : (isPending ? 'is-pending' : 'is-missing');
                 const hasValidHttpUrl = /^https?:\/\//i.test(link?.url || '');
                 const hasUrl = Boolean((link?.url || '').trim());
+                const altsHtml = this.buildExportAlternativesHtml(index, link, link?.url || '');
 
                 html += `
                     <div class="mr-export-row ${rowTone}" data-export-row="${index}">
@@ -519,6 +660,7 @@ export const tabsExportMethods = {
                                 </button>
                             </div>
                         </div>
+                        <div class="mr-export-alternatives" data-export-alts="${index}" ${altsHtml ? '' : 'style="display: none;"'}>${altsHtml}</div>
                     </div>
                 `;
             }
@@ -560,6 +702,7 @@ export const tabsExportMethods = {
         const rowOf = (index) => this.contentElement.querySelector(`[data-export-row="${index}"]`);
         const inputOf = (index) => this.contentElement.querySelector(`[data-export-url="${index}"]`);
         const sourceOf = (index) => this.contentElement.querySelector(`[data-export-source="${index}"]`);
+        const altsOf = (index) => this.contentElement.querySelector(`[data-export-alts="${index}"]`);
         const openBtnOf = (index) => this.contentElement.querySelector(`[data-export-open="${index}"]`);
         const copyBtnOf = (index) => this.contentElement.querySelector(`[data-export-copy="${index}"]`);
         const summaryEl = this.contentElement.querySelector('[data-export-summary]');
@@ -649,6 +792,7 @@ export const tabsExportMethods = {
             const row = rowOf(index);
             const input = inputOf(index);
             const sourceEl = sourceOf(index);
+            const altsEl = altsOf(index);
             const openBtn = openBtnOf(index);
             const copyBtn = copyBtnOf(index);
             const url = (input?.value || '').trim();
@@ -663,6 +807,11 @@ export const tabsExportMethods = {
                 sourceEl.classList.remove('is-found', 'is-workflow', 'is-manual', 'is-missing', 'is-pending');
                 sourceEl.classList.add(tone);
             }
+            if (altsEl) {
+                const altsHtml = this.buildExportAlternativesHtml(index, link, url);
+                altsEl.innerHTML = altsHtml;
+                altsEl.style.display = altsHtml ? '' : 'none';
+            }
             if (openBtn) {
                 openBtn.disabled = !/^https?:\/\//i.test(url);
             }
@@ -671,11 +820,32 @@ export const tabsExportMethods = {
             }
         };
 
-        const setLink = (index, link) => {
-            this.exportLinks[keyOf(entries[index])] = link;
+        const setLink = (index, link, { preserveCurrentIfNonEmpty = false } = {}) => {
+            const entry = entries[index];
+            const key = keyOf(entry);
+            const existing = this.exportLinks[key];
+            const currentInputUrl = (inputOf(index)?.value || '').trim();
+            const shouldKeepCurrent = preserveCurrentIfNonEmpty && Boolean(currentInputUrl);
+            const hasExistingAlts = Array.isArray(existing?.alternatives) && existing.alternatives.length > 0;
+            const baseAlts = hasExistingAlts ? existing.alternatives : (entry.candidate_links || []);
+            const mergedAlts = (!hasExistingAlts && !shouldKeepCurrent && link)
+                ? this.mergeExportLinkAlternatives([link], baseAlts)
+                : this.mergeExportLinkAlternatives(baseAlts, link ? [link] : []);
+            const nextPrimary = shouldKeepCurrent
+                ? {
+                    ...(existing || { url: currentInputUrl, source: 'manual', url_source: 'manual' }),
+                    url: currentInputUrl,
+                    alternatives: mergedAlts
+                }
+                : {
+                    ...link,
+                    alternatives: mergedAlts
+                };
+
+            this.exportLinks[key] = nextPrimary;
             const input = inputOf(index);
-            if (input && link?.url) input.value = link.url;
-            if (sourceOf(index)) sourceOf(index).textContent = describe(link);
+            if (input && nextPrimary?.url) input.value = nextPrimary.url;
+            if (sourceOf(index)) sourceOf(index).textContent = describe(nextPrimary);
             syncRowState(index);
             syncSummaryAndActions();
         };
@@ -685,13 +855,65 @@ export const tabsExportMethods = {
         entries.forEach((entry, index) => {
             inputOf(index)?.addEventListener('input', (e) => {
                 const url = e.target.value.trim();
-                this.exportLinks[keyOf(entry)] = url ? { url, source: 'manual', url_source: 'manual' } : null;
+                const existing = this.exportLinks[keyOf(entry)];
+                const alternatives = this.mergeExportLinkAlternatives(
+                    existing?.alternatives || entry.candidate_links || [],
+                    []
+                );
+                const matchingAlt = alternatives.find((alt) => alt.url === url);
+                this.exportLinks[keyOf(entry)] = url
+                    ? {
+                        ...(matchingAlt || { url, source: 'manual', url_source: 'manual' }),
+                        alternatives
+                    }
+                    : (alternatives.length ? { url: '', source: '', url_source: '', alternatives } : null);
                 if (sourceOf(index)) {
                     sourceOf(index).textContent = url ? describe(this.exportLinks[keyOf(entry)]) : 'no public link';
                 }
                 syncRowState(index);
                 syncSummaryAndActions();
             });
+        });
+
+        this.contentElement.querySelector('.mr-export-list')?.addEventListener('click', (e) => {
+            const selectBtn = e.target.closest?.('[data-export-alt-select]');
+            if (selectBtn) {
+                const idx = Number(selectBtn.dataset.exportAltSelect);
+                const altIdx = Number(selectBtn.dataset.exportAltIdx);
+                const entry = entries[idx];
+                const link = entry ? this.exportLinks[keyOf(entry)] : null;
+                const alt = link?.alternatives?.[altIdx];
+                if (alt?.url) {
+                    setLink(idx, alt);
+                }
+                return;
+            }
+            const removeBtn = e.target.closest?.('[data-export-alt-remove]');
+            if (removeBtn) {
+                const idx = Number(removeBtn.dataset.exportAltRemove);
+                const altIdx = Number(removeBtn.dataset.exportAltIdx);
+                const entry = entries[idx];
+                const key = entry ? keyOf(entry) : '';
+                const link = key ? this.exportLinks[key] : null;
+                if (!link || !Array.isArray(link.alternatives)) return;
+                const removed = link.alternatives[altIdx];
+                const nextAlts = link.alternatives.filter((_, i) => i !== altIdx);
+                const currentUrl = (inputOf(idx)?.value || '').trim();
+                if (removed && removed.url === currentUrl) {
+                    const fallback = nextAlts[0] || null;
+                    this.exportLinks[key] = fallback
+                        ? { ...fallback, alternatives: nextAlts }
+                        : null;
+                    if (inputOf(idx)) inputOf(idx).value = fallback?.url || '';
+                    if (sourceOf(idx)) {
+                        sourceOf(idx).textContent = fallback ? describe(fallback) : 'no public link';
+                    }
+                } else {
+                    link.alternatives = nextAlts;
+                }
+                syncRowState(idx);
+                syncSummaryAndActions();
+            }
         });
 
         this.contentElement.querySelectorAll('[data-export-filter]').forEach((btn) => {
@@ -729,7 +951,9 @@ export const tabsExportMethods = {
         this.contentElement.querySelectorAll('[data-export-hash]').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const idx = Number(btn.dataset.exportHash);
-                this.exportFindByHash(entries[idx], btn, (link) => setLink(idx, link));
+                this.exportFindByHash(entries[idx], btn, (link) => {
+                    setLink(idx, link, { preserveCurrentIfNonEmpty: true });
+                });
             });
         });
 
@@ -864,9 +1088,17 @@ export const tabsExportMethods = {
                 if (!target) return;
                 const { entry, index } = target;
                 const input = inputOf(index);
-                if (input && input.value.trim()) return; // User already typed a URL
+                if (input && input.value.trim()) {
+                    if (link) {
+                        setLink(index, link, { preserveCurrentIfNonEmpty: true });
+                    }
+                    return;
+                }
                 if (link) {
                     setLink(index, link);
+                } else if (Array.isArray(entry.candidate_links) && entry.candidate_links.length) {
+                    const fallback = entry.candidate_links[0];
+                    setLink(index, { ...fallback, alternatives: entry.candidate_links });
                 } else {
                     this.exportLinks[keyOf(entry)] = null;
                     if (sourceOf(index)) {
@@ -995,11 +1227,12 @@ export const tabsExportMethods = {
                 const activeNamesByNode = new Map();
                 for (const { entry, name } of models) {
                     for (const ref of (entry.all_node_refs || [entry])) {
+                        const refName = ref.original_path || ref.name || name;
                         for (const node of this.findLiveNodes(ref)) {
                             if (!activeNamesByNode.has(node)) {
                                 activeNamesByNode.set(node, new Set());
                             }
-                            if (name) activeNamesByNode.get(node).add(name);
+                            if (refName) activeNamesByNode.get(node).add(refName);
                         }
                     }
                 }
@@ -1017,10 +1250,11 @@ export const tabsExportMethods = {
                 }
                 for (const { entry, name, directory, url } of models) {
                     for (const ref of (entry.all_node_refs || [entry])) {
+                        const refName = ref.original_path || ref.name || name;
                         for (const node of this.findLiveNodes(ref)) {
                             if (!url) {
                                 if (!Array.isArray(node.properties?.models)) continue;
-                                const filtered = node.properties.models.filter((m) => m?.name !== name);
+                                const filtered = node.properties.models.filter((m) => m?.name !== refName);
                                 if (filtered.length !== node.properties.models.length) {
                                     if (filtered.length > 0) {
                                         node.properties.models = filtered;
@@ -1033,8 +1267,8 @@ export const tabsExportMethods = {
                             }
                             node.properties = node.properties || {};
                             const list = Array.isArray(node.properties.models) ? [...node.properties.models] : [];
-                            const item = { name, url, directory };
-                            const existing = list.findIndex((m) => m?.name === name);
+                            const item = { name: refName, url, directory };
+                            const existing = list.findIndex((m) => m?.name === refName);
                             if (existing >= 0) {
                                 list[existing] = { ...list[existing], ...item };
                             } else {

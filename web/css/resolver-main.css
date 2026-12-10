@@ -12493,6 +12493,98 @@ a.mr-image-preview-resource-name:hover {
     cursor: not-allowed;
 }
 
+.mr-export-alternatives {
+    display: flex;
+    align-items: center;
+    gap: var(--mr-spacing-6, 6px);
+    flex-wrap: wrap;
+    padding-top: 2px;
+}
+
+.mr-export-alts-label {
+    font-size: var(--mr-font-sm, 11px);
+    font-weight: 600;
+    color: var(--mr-text-dim, #7b7b7b);
+    white-space: nowrap;
+}
+
+.mr-export-alt-chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    border-radius: var(--mr-missing-chip-radius, 999px);
+    background: var(--mr-missing-control-bg, rgba(255, 255, 255, 0.035));
+    border: 1px solid var(--mr-missing-control-border, rgba(255, 255, 255, 0.105));
+    overflow: hidden;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.mr-export-alt-chip:hover {
+    background: var(--mr-missing-control-bg-hover, rgba(255, 255, 255, 0.06));
+    border-color: var(--mr-missing-control-border-hover, rgba(255, 255, 255, 0.17));
+}
+
+.mr-export-alt-chip.is-active {
+    background: rgba(114, 211, 138, 0.12);
+    border-color: rgba(114, 211, 138, 0.34);
+}
+
+.mr-export-alt-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border: none;
+    background: transparent;
+    color: var(--mr-text-soft, #dfdfdf);
+    font-size: var(--mr-font-sm, 11px);
+    line-height: 1.25;
+    cursor: pointer;
+    min-width: 0;
+}
+
+.mr-export-alt-chip.is-active .mr-export-alt-btn {
+    color: var(--mr-accent, #72d38a);
+}
+
+.mr-export-alt-source {
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.mr-export-alt-host {
+    font-family: var(--mr-font-family-mono);
+    font-size: var(--mr-font-xs, 10px);
+    color: var(--mr-text-muted, #b1b1b1);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 240px;
+}
+
+.mr-export-alt-chip.is-active .mr-export-alt-host {
+    color: rgba(114, 211, 138, 0.85);
+}
+
+.mr-export-alt-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 7px 0 3px;
+    height: 22px;
+    border: none;
+    background: transparent;
+    color: var(--mr-text-dim, #7b7b7b);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    transition: color 0.15s ease;
+}
+
+.mr-export-alt-remove:hover {
+    color: var(--mr-color-error-light, #f55);
+}
+
 .mr-export-filter-empty {
     flex-direction: column;
     align-items: center;

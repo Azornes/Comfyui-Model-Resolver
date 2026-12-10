@@ -52,6 +52,70 @@ class ExporterTests(unittest.TestCase):
         self.assertIn("📂 diffusion_models/", markdown)
         self.assertIn("flux1-dev.safetensors", markdown)
 
+    def test_build_model_links_markdown_includes_alternative_urls(self):
+        models = [
+            {
+                "name": "MINIMAXH3/minimax_h3_image_pruned_int8_convrot.safetensors",
+                "directory": "diffusion_models",
+                "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
+                "alternative_urls": [
+                    {
+                        "url": "https://huggingface.co/wangpj/H3-image-comfy/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors?token=secret",
+                        "label": "CivArchive · saved metadata",
+                    },
+                    # Duplicate of primary URL should be ignored
+                    {
+                        "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
+                        "label": "from workflow",
+                    },
+                ],
+            }
+        ]
+        markdown = build_model_links_markdown(models)
+        self.assertIn(
+            "[minimax_h3_image_pruned_int8_convrot.safetensors](https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors) (alt: [CivArchive · saved metadata](https://huggingface.co/wangpj/H3-image-comfy/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors))",
+            markdown,
+        )
+        self.assertNotIn("token=secret", markdown)
+
+    def test_lookup_export_links_collects_multiple_sources_in_alternatives(self):
+        import json
+        from unittest.mock import patch
+        from core.exporter import lookup_export_links
+
+        with tempfile.TemporaryDirectory() as tmp:
+            model_path = os.path.join(tmp, "model.safetensors")
+            with open(model_path, "wb") as f:
+                f.write(b"abc")
+            sidecar_path = os.path.join(tmp, "model.metadata.json")
+            with open(sidecar_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "source": "civarchive",
+                        "url_source": "civarchive_metadata",
+                        "download_url": "https://huggingface.co/wangpj/H3-image-comfy/resolve/main/model.safetensors",
+                    },
+                    f,
+                )
+
+            with patch("core.exporter.is_inside_model_dirs", return_value=True):
+                results = lookup_export_links(
+                    [
+                        {
+                            "filename": "model.safetensors",
+                            "category": "diffusion_models",
+                            "existing_url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/model.safetensors",
+                            "full_path": model_path,
+                        }
+                    ]
+                )
+
+        self.assertEqual(len(results), 1)
+        alts = results[0]["alternatives"]
+        self.assertEqual(len(alts), 2)
+        self.assertEqual(alts[0]["url_source"], "workflow")
+        self.assertEqual(alts[1]["url_source"], "civarchive_metadata")
+
     def test_compute_sha256(self):
         with tempfile.NamedTemporaryFile(delete=False) as f:
             f.write(b"model-resolver-test-data")
