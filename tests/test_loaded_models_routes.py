@@ -600,3 +600,47 @@ async def test_loaded_models_route_enriches_sidecar_and_workflow_metadata(tmp_pa
     assert entry["workflow_url"] == "https://civitai.com/api/download/models/777"
     assert entry["download_url"] == "https://civitai.com/api/download/models/777"
     assert entry["url_source"] == "civitai_metadata"
+
+
+@pytest.mark.asyncio
+async def test_loaded_models_route_resolves_path_for_embedded_fallback_models():
+    inventory = {
+        "available_models": [
+            {
+                "relative_path": r"MINIMAXH3\minimax_h3_image_vae_fp16.safetensors",
+                "path": r"C:\models\vae\MINIMAXH3\minimax_h3_image_vae_fp16.safetensors",
+            }
+        ],
+        "model_refs": [],
+    }
+    handlers, _ = _build_routes(inventory)
+    workflow = {
+        "nodes": [
+            {
+                "id": 3,
+                "type": "CustomNode",
+                "properties": {
+                    "models": [
+                        {
+                            "name": "minimax_h3_image_vae_fp16.safetensors",
+                            "directory": "vae",
+                        }
+                    ]
+                },
+            }
+        ]
+    }
+
+    with patch.dict(sys.modules, {"folder_paths": _folder_paths()}):
+        response = await handlers[("POST", "/model_resolver/loaded")](
+            _request({"workflow": workflow})
+        )
+
+    body = json.loads(response.text)
+    assert response.status == 200
+    assert body["total"] == 1
+    assert (
+        body["loaded_models"][0]["resolved_path"]
+        == r"C:\models\vae\MINIMAXH3\minimax_h3_image_vae_fp16.safetensors"
+    )
+    assert body["loaded_models"][0]["exists"] is True

@@ -445,19 +445,35 @@ class LoadedModelsService:
                         node_scope = get_node_scope(node)
 
                         if name:
+                            model_filename = self.get_filename_from_path(name)
+                            node_id_str = str(node.get("id"))
+                            subgraph_id_str = str(node_scope["subgraph_id"] or "")
                             # Check if this model is already in loaded_models
                             existing = next(
                                 (
                                     model
                                     for model in loaded_models
                                     if model.get("original_path") == name
+                                    or (
+                                        str(model.get("node_id")) == node_id_str
+                                        and str(model.get("subgraph_id") or "")
+                                        == subgraph_id_str
+                                        and self.get_filename_from_path(
+                                            model.get("original_path", "")
+                                        )
+                                        == model_filename
+                                    )
                                 ),
                                 None,
                             )
                             if not existing:
+                                resolved_path = (
+                                    path_by_filename.get(name)
+                                    or path_by_filename.get(model_filename)
+                                )
                                 loaded_models.append(
                                     {
-                                        "name": self.get_filename_from_path(name),
+                                        "name": model_filename,
                                         "category": directory or "checkpoints",
                                         "node_id": node.get("id"),
                                         "widget_index": None,
@@ -470,10 +486,11 @@ class LoadedModelsService:
                                         "is_top_level": node_scope[
                                             "is_top_level"
                                         ],
-                                        "exists": True,
+                                        "exists": bool(resolved_path),
                                         "strength": None,
                                         "original_path": name,
                                         "is_urn": False,
+                                        "resolved_path": resolved_path,
                                     }
                                 )
 

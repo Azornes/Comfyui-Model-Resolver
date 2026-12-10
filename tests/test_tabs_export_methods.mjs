@@ -369,3 +369,75 @@ test('loadExportTab groups models by category, splits subpath, and filters missi
     assert.equal(content.querySelector('[data-export-row="1"]')?.style.display, 'none');
     assert.equal(content.querySelector('[data-export-group="vae"]')?.style.display, 'none');
 });
+
+test('loadExportTab extracts full_path from exact missing matches and deduplicates stale missing entries', async () => {
+    setupDom();
+    const content = document.createElement('div');
+    document.body.appendChild(content);
+    const workflow = { nodes: [{ id: 10 }, { id: 11 }] };
+
+    const dialog = {
+        ...tabsExportMethods,
+        ...workflowStateMethods,
+        contentElement: content,
+        activeTab: 'export',
+        activeWorkflowRouteKey: 'main-route',
+        activeWorkflowSignature: 'sig-dedup',
+        getCurrentWorkflow: () => workflow,
+        getWorkflowSignature: () => 'sig-dedup',
+        getActiveWorkflowRouteKey: () => 'main-route',
+        missingModels: [
+            {
+                original_path: 'minimax_h3_image_vae_fp16.safetensors',
+                category: 'vae',
+                node_id: 10,
+                widget_index: 0,
+                matches: [
+                    {
+                        confidence: 100,
+                        match_type: 'exact',
+                        model: { path: 'E:/models/vae/MINIMAXH3/minimax_h3_image_vae_fp16.safetensors' }
+                    }
+                ]
+            },
+            {
+                original_path: 'installed_via_match.safetensors',
+                category: 'loras',
+                node_id: 11,
+                widget_index: 0,
+                matches: [
+                    {
+                        confidence: 100,
+                        match_type: 'exact',
+                        model: { path: 'E:/models/loras/installed_via_match.safetensors' }
+                    }
+                ]
+            }
+        ],
+        workflowLoadedModelCaches: new Map([
+            ['main-route\nsig-dedup', {
+                signature: 'sig-dedup',
+                data: {
+                    loaded_models: [
+                        {
+                            original_path: 'MINIMAXH3/minimax_h3_image_vae_fp16.safetensors',
+                            category: 'vae',
+                            node_id: 10,
+                            widget_index: 0,
+                            resolved_path: 'E:/models/vae/MINIMAXH3/minimax_h3_image_vae_fp16.safetensors'
+                        }
+                    ],
+                    total: 1
+                }
+            }]
+        ]),
+        fetchJson: async () => ({ links: [] }),
+    };
+
+    await dialog.loadExportTab(workflow);
+
+    const names = Array.from(content.querySelectorAll('.mr-export-name')).map(el => el.textContent);
+    assert.deepEqual(names, ['installed_via_match.safetensors', 'minimax_h3_image_vae_fp16.safetensors']);
+    assert.equal(content.querySelectorAll('[data-export-hash]').length, 2, 'Both models have resolved disk paths for Find by hash');
+    assert.equal(content.querySelectorAll('.mr-export-meta-pill').length, 0, 'Neither entry should show Not on disk or duplicate 2 nodes');
+});

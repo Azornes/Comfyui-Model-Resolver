@@ -152,6 +152,48 @@ export const tabsExportMethods = {
             .replace(/\b\w/g, (ch) => ch.toUpperCase()) || 'Other';
     },
 
+    extractExportFullPath(item) {
+        const direct = String(item?.full_path || item?.path || item?.resolved_path || '').trim();
+        if (direct) return direct;
+
+        const matches = Array.isArray(item?.matches) ? item.matches : [];
+        for (const match of matches) {
+            if (!match) continue;
+            const isExact = Boolean(
+                item?.__isExistingResolved
+                || match.match_type === 'exact'
+                || (typeof match.confidence === 'number' && match.confidence >= 100)
+            );
+            if (!isExact) continue;
+            const matchPath = String(
+                match.model?.path
+                || match.model?.resolved_path
+                || match.path
+                || match.resolved_path
+                || ''
+            ).trim();
+            if (matchPath) return matchPath;
+        }
+        return '';
+    },
+
+    getExportNodeRefIdentity(ref) {
+        if (!ref || ref.node_id == null) return '';
+        return `${ref.subgraph_id || ''}|${ref.node_id}|${ref.widget_index ?? ''}`;
+    },
+
+    mergeExportNodeRefs(existingRefs = [], newRefs = []) {
+        const merged = [...existingRefs];
+        const seen = new Set(merged.map((ref) => this.getExportNodeRefIdentity(ref)).filter(Boolean));
+        for (const ref of newRefs) {
+            const id = this.getExportNodeRefIdentity(ref);
+            if (id && seen.has(id)) continue;
+            if (id) seen.add(id);
+            merged.push(ref);
+        }
+        return merged;
+    },
+
     getExportSourceBadgeTone(link, isPending = false) {
         if (isPending && !link?.url) return 'is-pending';
         if (!link?.url) return 'is-missing';
@@ -254,42 +296,75 @@ export const tabsExportMethods = {
             ? loadedModelsData.loaded_models
             : (Array.isArray(loadedModelsData?.models) ? loadedModelsData.models : []);
 
-        const seenKeys = new Set();
         const entries = [];
+        const entriesByKey = new Map();
 
-        for (const item of [...missing, ...loadedInventory]) {
+        const mergeEntry = (existing, item, fullPath) => {
+            const existingRefs = existing.all_node_refs || [existing];
+            const newRefs = item.all_node_refs || [item];
+            existing.all_node_refs = this.mergeExportNodeRefs(existingRefs, newRefs);
+            if (!existing.full_path && fullPath) existing.full_path = fullPath;
+            if (!existing.workflow_url && item.workflow_url) existing.workflow_url = item.workflow_url;
+            if (!existing.workflow_sha256 && item.workflow_sha256) existing.workflow_sha256 = item.workflow_sha256;
+            if (!existing.sha256 && item.sha256) existing.sha256 = item.sha256;
+            if (!existing.download_url && item.download_url) existing.download_url = item.download_url;
+            if (!existing.source_url && item.source_url) existing.source_url = item.source_url;
+            if (!existing.source && item.source) existing.source = item.source;
+            if (!existing.url_source && item.url_source) existing.url_source = item.url_source;
+        };
+
+        const addOrMergeItem = (item, { fromMissing = false } = {}) => {
             const originalPath = item.original_path || item.name || item.filename || '';
             const category = item.category || 'unknown';
+            if (!originalPath) return;
+
             const key = `${category}|${originalPath}`;
-            if (!originalPath) continue;
+            const fullPath = this.extractExportFullPath(item);
 
-            const fullPath = item.full_path || item.path || item.resolved_path || '';
-            if (seenKeys.has(key)) {
-                const existing = entries.find((e) => `${e.category}|${e.original_path}` === key);
-                if (existing) {
-                    const existingRefs = existing.all_node_refs || [existing];
-                    const newRefs = item.all_node_refs || [item];
-                    existing.all_node_refs = [...existingRefs, ...newRefs];
-                    if (!existing.full_path && fullPath) existing.full_path = fullPath;
-                    if (!existing.workflow_url && item.workflow_url) existing.workflow_url = item.workflow_url;
-                    if (!existing.workflow_sha256 && item.workflow_sha256) existing.workflow_sha256 = item.workflow_sha256;
-                    if (!existing.sha256 && item.sha256) existing.sha256 = item.sha256;
-                    if (!existing.download_url && item.download_url) existing.download_url = item.download_url;
-                    if (!existing.source_url && item.source_url) existing.source_url = item.source_url;
-                    if (!existing.source && item.source) existing.source = item.source;
-                    if (!existing.url_source && item.url_source) existing.url_source = item.url_source;
-                }
-                continue;
+            let existing = entriesByKey.get(key);
+            if (!existing && fromMissing) {
+                const itemBasename = this.splitExportPath(originalPath).filename.toLowerCase();
+                const itemRefs = item.all_node_refs || [item];
+                const itemRefIds = new Set(itemRefs.map((ref) => this.getExportNodeRefIdentity(ref)).filter(Boolean));
+                const normalizedFullPath = fullPath ? fullPath.replace(/\\/g, '/').toLowerCase() : '';
+
+                existing = entries.find((entry) => {
+                    if ((entry.category || 'unknown') !== category) return false;
+                    if (normalizedFullPath && entry.full_path
+                        && entry.full_path.replace(/\\/g, '/').toLowerCase() === normalizedFullPath) {
+                        return true;
+                    }
+                    const entryBasename = this.splitExportPath(entry.original_path).filename.toLowerCase();
+                    if (entryBasename !== itemBasename) return false;
+                    if (itemRefIds.size === 0) return false;
+                    return (entry.all_node_refs || [entry]).some((ref) => {
+                        const id = this.getExportNodeRefIdentity(ref);
+                        return id && itemRefIds.has(id);
+                    });
+                });
             }
-            seenKeys.add(key);
 
-            entries.push({
+            if (existing) {
+                mergeEntry(existing, item, fullPath);
+                return;
+            }
+
+            const entry = {
                 ...item,
                 original_path: originalPath,
                 category: category,
                 full_path: fullPath,
-                all_node_refs: item.all_node_refs || [item]
-            });
+                all_node_refs: this.mergeExportNodeRefs([], item.all_node_refs || [item])
+            };
+            entriesByKey.set(key, entry);
+            entries.push(entry);
+        };
+
+        for (const item of loadedInventory) {
+            addOrMergeItem(item, { fromMissing: false });
+        }
+        for (const item of missing) {
+            addOrMergeItem(item, { fromMissing: true });
         }
 
         entries.sort((a, b) => (a.category || '').localeCompare(b.category || '')
