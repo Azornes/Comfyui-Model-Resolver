@@ -314,6 +314,11 @@ test('Options Integrations Request Node Support inspector loads installed nodes,
       'utf8'
     );
     assert.match(cssText, /\.mr-options-node-request-panel\[hidden\]\s*\{\s*display:\s*none;/);
+    assert.match(cssText, /#model-resolver-modal input\.mr-options-input/);
+    assert.match(cssText, /#model-resolver-modal \.mr-options-node-request-panel input\.mr-options-input/);
+    assert.match(cssText, /#model-resolver-modal \.mr-options-node-request-panel select\.mr-options-input/);
+    assert.match(cssText, /#model-resolver-modal \.mr-options-node-request-panel textarea\.mr-options-input/);
+    assert.match(cssText, /#model-resolver-modal \.mr-options-node-request-inline \.mr-btn/);
     assert.ok(fetchCalls.some(c => c.url === '/model_resolver/custom-nodes/installed'));
     assert.match(workflowSelect.innerHTML, /MyCustomLoraLoader/);
 

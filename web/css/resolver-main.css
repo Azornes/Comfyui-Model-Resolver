@@ -10191,21 +10191,33 @@ a.mr-image-preview-resource-name:hover {
 }
 
 .mr-options-input,
+#model-resolver-modal .mr-options-input,
+#model-resolver-modal input.mr-options-input,
+#model-resolver-modal textarea.mr-options-input,
 #model-resolver-modal select.mr-options-input {
+    box-sizing: border-box;
     width: 100%;
     min-width: 0;
     min-height: 42px;
+    margin: 0;
     padding: var(--mr-spacing-10) var(--mr-spacing-15);
     background: #0f1013;
     color: var(--mr-text);
     border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: var(--mr-radius-xl);
+    font-family: inherit;
     font-size: var(--mr-font-base);
+    font-weight: 400;
+    line-height: 1.4;
     outline: none;
-    transition: var(--mr-transition-bg);
+    box-shadow: none;
+    transition: var(--mr-transition-smooth);
 }
 
 .mr-options-input:focus,
+#model-resolver-modal .mr-options-input:focus,
+#model-resolver-modal input.mr-options-input:focus,
+#model-resolver-modal textarea.mr-options-input:focus,
 #model-resolver-modal select.mr-options-input:focus {
     background: #0f1013;
     border-color: rgba(78, 161, 255, 0.45);
@@ -10326,7 +10338,8 @@ a.mr-image-preview-resource-name:hover {
     gap: var(--mr-spacing-8);
 }
 
-.mr-options-mapping-row .mr-options-input {
+.mr-options-mapping-row .mr-options-input,
+#model-resolver-modal .mr-options-mapping-row .mr-options-input {
     height: 32px;
     min-height: 32px;
     padding: 0 var(--mr-spacing-10);
@@ -10621,7 +10634,8 @@ a.mr-image-preview-resource-name:hover {
     min-width: 0;
 }
 
-.mr-options-number-row .mr-options-input {
+.mr-options-number-row .mr-options-input,
+#model-resolver-modal .mr-options-number-row .mr-options-input {
     width: 100%;
     min-width: 0;
 }
@@ -13002,9 +13016,9 @@ a.mr-image-preview-resource-name:hover {
 
 .mr-options-node-request-panel {
     display: grid;
-    gap: var(--mr-spacing-10, 10px);
+    gap: var(--mr-spacing-12, 12px);
     padding: var(--mr-spacing-12, 12px);
-    border-radius: var(--mr-radius-lg, 8px);
+    border-radius: var(--mr-radius-xl, 8px);
     border: 1px solid var(--mr-border, rgba(255, 255, 255, 0.1));
     background: rgba(255, 255, 255, 0.03);
 }
@@ -13033,7 +13047,7 @@ a.mr-image-preview-resource-name:hover {
 
 .mr-options-node-request-field {
     display: grid;
-    gap: 4px;
+    gap: var(--mr-spacing-6, 6px);
     min-width: 0;
 }
 
@@ -13044,14 +13058,68 @@ a.mr-image-preview-resource-name:hover {
     min-width: 0;
 }
 
-.mr-options-node-request-inline .mr-options-input {
-    flex: 1 1 0;
-    min-width: 0;
+#model-resolver-modal .mr-options-node-request-panel .mr-options-input,
+#model-resolver-modal .mr-options-node-request-panel input.mr-options-input,
+#model-resolver-modal .mr-options-node-request-panel select.mr-options-input,
+#model-resolver-modal .mr-options-node-request-panel textarea.mr-options-input {
+    box-sizing: border-box;
+    margin: 0;
+    background: #0f1013;
+    color: var(--mr-text, #f3f3f3);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: var(--mr-missing-control-radius, 7px);
+    font-family: inherit;
+    font-size: var(--mr-font-base, 13px);
+    font-weight: 400;
+    line-height: 1.4;
+    box-shadow: none;
 }
 
-.mr-options-node-request-notes {
+#model-resolver-modal .mr-options-node-request-panel .mr-options-input:focus,
+#model-resolver-modal .mr-options-node-request-panel input.mr-options-input:focus,
+#model-resolver-modal .mr-options-node-request-panel select.mr-options-input:focus,
+#model-resolver-modal .mr-options-node-request-panel textarea.mr-options-input:focus {
+    background: #0f1013;
+    border-color: rgba(78, 161, 255, 0.45);
+    box-shadow: none;
+}
+
+#model-resolver-modal .mr-options-node-request-inline .mr-options-input,
+#model-resolver-modal .mr-options-node-request-inline input.mr-options-input,
+#model-resolver-modal .mr-options-node-request-inline select.mr-options-input {
+    flex: 1 1 0;
+    min-width: 0;
+    height: var(--mr-missing-field-height, 38px);
+    min-height: var(--mr-missing-field-height, 38px);
+    padding: 0 var(--mr-spacing-12, 12px);
+}
+
+#model-resolver-modal .mr-options-node-request-panel select.mr-options-input:has(option[value=""]:checked) {
+    color: var(--mr-text-muted, #b1b1b1) !important;
+}
+
+#model-resolver-modal .mr-options-node-request-panel select.mr-options-input option {
+    background: #16181d;
+    color: var(--mr-text, #f3f3f3);
+}
+
+#model-resolver-modal .mr-options-node-request-panel select.mr-options-input option[value=""] {
+    color: var(--mr-text-muted, #b1b1b1);
+}
+
+#model-resolver-modal .mr-options-node-request-inline .mr-btn {
+    flex: 0 0 auto;
+    height: var(--mr-missing-field-height, 38px);
+    min-height: var(--mr-missing-field-height, 38px);
+    padding: 0 var(--mr-spacing-12, 12px);
+    border-radius: var(--mr-missing-control-radius, 7px);
+}
+
+#model-resolver-modal .mr-options-node-request-panel textarea.mr-options-node-request-notes {
+    min-height: 68px;
+    padding: var(--mr-spacing-10, 10px) var(--mr-spacing-12, 12px);
+    line-height: 1.45;
     resize: vertical;
-    min-height: 50px;
 }
 
 .mr-options-node-request-preview {
