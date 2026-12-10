@@ -212,15 +212,16 @@ export const tabsLoadedMethods = {
 
         } catch (error) {
             console.error('Model Resolver: Error loading loaded models:', error);
+            const safeErrorMessage = this.escapeHtml(error?.message || String(error));
             if (!preserveContent && shouldRenderLoadedModels()) {
-                this.contentElement.innerHTML = `<p class="mr-error-text">Error: ${error.message}</p>`;
+                this.contentElement.innerHTML = `<p class="mr-error-text">Error: ${safeErrorMessage}</p>`;
             } else if (
                 !preserveContent &&
                 !loadToken &&
                 this.activeTab === 'loaded' &&
                 this.contentElement
             ) {
-                this.contentElement.innerHTML = `<p class="mr-error-text">Error: ${error.message}</p>`;
+                this.contentElement.innerHTML = `<p class="mr-error-text">Error: ${safeErrorMessage}</p>`;
             }
         }
     },

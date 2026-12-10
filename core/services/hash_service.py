@@ -152,15 +152,15 @@ class HashService:
             )
         except (OSError, TypeError, ValueError):
             return self.web.Response(text="invalid model path", status=400)
-        if not self.os.path.isfile(normalized_path):
-            if is_preview_probe:
-                return self.web.Response(status=204)
-            return self.web.Response(text="model file does not exist", status=404)
         if not is_configured_model_path:
             return self.web.Response(
                 text="path is outside configured model directories",
                 status=403,
             )
+        if not self.os.path.isfile(normalized_path):
+            if is_preview_probe:
+                return self.web.Response(status=204)
+            return self.web.Response(text="model file does not exist", status=404)
 
         preview_path = self.get_existing_model_preview_path(normalized_path)
         if not preview_path:
@@ -397,11 +397,6 @@ class HashService:
                 {"success": False, "error": str(exc)}, status=400
             )
 
-        if not self.os.path.exists(normalized_path):
-            return self.web.json_response(
-                {"success": False, "error": "path does not exist"},
-                status=404,
-            )
         if not self.is_path_in_configured_model_roots(normalized_path):
             return self.web.json_response(
                 {
@@ -409,6 +404,11 @@ class HashService:
                     "error": "path is outside configured model directories",
                 },
                 status=403,
+            )
+        if not self.os.path.exists(normalized_path):
+            return self.web.json_response(
+                {"success": False, "error": "path does not exist"},
+                status=404,
             )
 
         try:
@@ -454,19 +454,22 @@ class HashService:
             return "", "file_path is required"
 
         normalized_path, is_configured_model_path = self._normalize_model_path(file_path)
+        if not is_configured_model_path:
+            return "", "file is outside configured model directories"
         if (
             not self.os.path.exists(normalized_path)
             or not self.os.path.isfile(normalized_path)
         ):
             return "", "file does not exist"
-        if not is_configured_model_path:
-            return "", "file is outside configured model directories"
         return normalized_path, ""
 
     async def _get_validated_hash_file_request(self, request):
         """Read and validate the file request shared by hash endpoints."""
         data = await read_optional_object_payload(request)
-        normalized_path, error = self.resolve_hash_file_request(data)
+        try:
+            normalized_path, error = self.resolve_hash_file_request(data)
+        except TypeError as exc:
+            return "", self.web.json_response({"error": str(exc)}, status=400)
         if not error:
             return normalized_path, None
 
@@ -516,7 +519,7 @@ class HashService:
                 normalized_path.replace("\\", "/"),
             )
             try:
-                metadata.setdefault("size", self.os.path.getsize(normalized_path))
+                metadata["size"] = self.os.path.getsize(normalized_path)
             except Exception:
                 pass
 

@@ -3963,7 +3963,7 @@ export const modelInfoMethods = {
     updateInfoDialogError(dialog, message) {
         const civitaiLink = dialog.querySelector('.mr-info-civitai-link');
         if (civitaiLink) {
-            civitaiLink.innerHTML = `<span class="mr-info-error">${message}</span>`;
+            civitaiLink.innerHTML = `<span class="mr-info-error">${this.escapeHtml(message)}</span>`;
         }
     },
 

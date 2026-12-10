@@ -1239,15 +1239,25 @@ class ImageMetadataService:
             elif source_type in {"civitai", "civitai_image"}:
                 from ..sources.civitai import parse_civitai_image_url
 
-                image_id = data.get("image_id")
-                url_candidate = str(data.get("url") or "")
-                if not image_id and url_candidate:
-                    image_id = parse_civitai_image_url(url_candidate)
-                if not image_id:
+                raw_image_id = data.get("image_id")
+                raw_url = data.get("url")
+                if raw_url is not None and not isinstance(raw_url, str):
+                    raise TypeError("Metadata inspection request url must be a string")
+                url_candidate = (raw_url or "").strip()
+
+                parsed_image_id = None
+                if raw_image_id is not None and raw_image_id != "":
+                    if isinstance(raw_image_id, bool) or not isinstance(raw_image_id, (int, str)):
+                        raise TypeError("Civitai image_id must be a positive integer")
+                    parsed_image_id = int(raw_image_id)
+                elif url_candidate:
+                    parsed_image_id = parse_civitai_image_url(url_candidate)
+
+                if not parsed_image_id or parsed_image_id <= 0:
                     raise ValueError("Civitai image ID or URL is required")
                 result = await self.asyncio.to_thread(
                     inspect_civitai_image,
-                    int(image_id),
+                    int(parsed_image_id),
                     filename=filename,
                     url=url_candidate,
                     api_key=civitai_key or None,

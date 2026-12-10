@@ -135,7 +135,12 @@ def normalize_relative_subfolder(path_value: Any) -> str:
 
 def normalize_download_path_template(template: Any) -> str:
     from .path_utils import split_path_segments
-    return "/".join(split_path_segments(template))
+    parts = [
+        segment
+        for segment in split_path_segments(template)
+        if segment not in {"", ".", ".."}
+    ]
+    return "/".join(parts)
 
 
 def _read_settings_file() -> Dict[str, Any]:
@@ -233,6 +238,27 @@ def normalize_settings(settings: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     )
     sidecar_layout = str(data.get("sidecar_layout") or "").strip().lower()
     data["sidecar_layout"] = "hidden" if sidecar_layout == "hidden" else "beside"
+
+    valid_log_levels = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "OFF"}
+    for level_key in ("frontend_log_level", "backend_log_level"):
+        raw_level = data.get(level_key)
+        level_text = str(raw_level).strip().upper() if isinstance(raw_level, str) else ""
+        data[level_key] = level_text if level_text in valid_log_levels else "ERROR"
+
+    raw_limit = data.get("civitai_candidate_limit", 5)
+    parsed_limit: Optional[int] = None
+    if not isinstance(raw_limit, bool):
+        if isinstance(raw_limit, int):
+            parsed_limit = raw_limit
+        elif isinstance(raw_limit, str):
+            try:
+                parsed_limit = int(raw_limit.strip())
+            except ValueError:
+                parsed_limit = None
+    if parsed_limit is None:
+        parsed_limit = 5
+    data["civitai_candidate_limit"] = max(1, min(50, parsed_limit))
+
     for key in DEFAULT_ROOT_KEYS.values():
         data[key] = str(data.get(key) or "").strip()
     return data

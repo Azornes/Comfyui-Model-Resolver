@@ -169,7 +169,12 @@ class SettingsService:
         @self.json_api_endpoint("settings POST")
         async def save_settings_route(request):
             """Persist settings (API keys, preferences) to disk."""
-            payload = await request.json()
+            try:
+                payload = await request.json()
+            except Exception:
+                return self.web.json_response(
+                    {"error": "Invalid JSON body"}, status=400
+                )
             if not isinstance(payload, dict):
                 return self.web.json_response(
                     {"error": "Expected JSON object"}, status=400

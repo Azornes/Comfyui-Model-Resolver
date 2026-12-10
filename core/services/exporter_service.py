@@ -22,13 +22,30 @@ class ExporterService:
         self.web = context.require("web")
         self.asyncio = context.get("asyncio", asyncio)
 
+    @staticmethod
+    def _validate_models_list(models: Any, *, string_fields: tuple[str, ...]) -> str | None:
+        if not isinstance(models, list):
+            return "models must be a list"
+        for idx, item in enumerate(models):
+            if not isinstance(item, dict):
+                return f"models[{idx}] must be an object"
+            for field in string_fields:
+                value = item.get(field)
+                if value is not None and not isinstance(value, str):
+                    return f"models[{idx}].{field} must be a string"
+        return None
+
     async def export_markdown(self, request: Any):
         """Generate official-style Markdown for model links and folder locations."""
         data = await read_optional_object_payload(request)
         models = data.get("models")
-        if not isinstance(models, list):
+        validation_error = self._validate_models_list(
+            models,
+            string_fields=("name", "directory", "url"),
+        )
+        if validation_error:
             return self.web.json_response(
-                {"error": "models must be a list"},
+                {"error": validation_error},
                 status=400,
             )
 
@@ -39,9 +56,13 @@ class ExporterService:
         """Look up public download links for a list of workflow models."""
         data = await read_optional_object_payload(request)
         models = data.get("models")
-        if not isinstance(models, list):
+        validation_error = self._validate_models_list(
+            models,
+            string_fields=("filename", "name", "category", "existing_url", "sha256"),
+        )
+        if validation_error:
             return self.web.json_response(
-                {"error": "models must be a list"},
+                {"error": validation_error},
                 status=400,
             )
 

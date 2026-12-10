@@ -63,7 +63,13 @@ export function sanitizeDescriptionHtml(html) {
         'blockquote', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
         'a', 'span'
     ]);
+    const dropSubtreeTags = new Set([
+        'script', 'style', 'iframe', 'object', 'embed', 'svg', 'math',
+        'template', 'noscript', 'form', 'input', 'button', 'textarea', 'select',
+        'meta', 'link', 'base'
+    ]);
     const allowedStyles = new Set(['color']);
+    const safeColorValueRe = /^(?:#[0-9a-f]{3,8}|[a-z]{3,20}|(?:rgb|rgba|hsl|hsla)\(\s*[\d.%\s,/]+\))$/i;
 
     const sanitizeNode = (node) => {
         if (node.nodeType === Node.TEXT_NODE) {
@@ -76,6 +82,11 @@ export function sanitizeDescriptionHtml(html) {
         }
 
         const tag = node.tagName.toLowerCase();
+        if (dropSubtreeTags.has(tag)) {
+            node.remove();
+            return;
+        }
+
         if (!allowedTags.has(tag)) {
             const parent = node.parentNode;
             if (!parent) {
@@ -83,10 +94,16 @@ export function sanitizeDescriptionHtml(html) {
                 return;
             }
 
+            const promotedChildren = Array.from(node.childNodes);
             while (node.firstChild) {
                 parent.insertBefore(node.firstChild, node);
             }
             parent.removeChild(node);
+            for (const promoted of promotedChildren) {
+                if (promoted.parentNode) {
+                    sanitizeNode(promoted);
+                }
+            }
             return;
         }
 
@@ -99,10 +116,11 @@ export function sanitizeDescriptionHtml(html) {
             }
 
             if (name === 'href' && tag === 'a') {
-                const href = node.getAttribute('href') || '';
+                const href = (node.getAttribute('href') || '').trim();
                 if (!/^https?:\/\//i.test(href)) {
                     node.removeAttribute('href');
                 } else {
+                    node.setAttribute('href', href);
                     node.setAttribute('target', '_blank');
                     node.setAttribute('rel', 'noopener noreferrer');
                 }
@@ -113,10 +131,13 @@ export function sanitizeDescriptionHtml(html) {
                 const safeStyles = [];
                 const styleValue = node.getAttribute('style') || '';
                 for (const part of styleValue.split(';')) {
-                    const [prop, value] = part.split(':').map(v => v?.trim());
+                    const colonIdx = part.indexOf(':');
+                    if (colonIdx === -1) continue;
+                    const prop = part.slice(0, colonIdx).trim();
+                    const value = part.slice(colonIdx + 1).trim();
                     if (!prop || !value) continue;
-                    if (allowedStyles.has(prop.toLowerCase())) {
-                        safeStyles.push(`${prop}: ${value}`);
+                    if (allowedStyles.has(prop.toLowerCase()) && safeColorValueRe.test(value)) {
+                        safeStyles.push(`${prop.toLowerCase()}: ${value}`);
                     }
                 }
                 if (safeStyles.length) {

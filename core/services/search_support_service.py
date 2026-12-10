@@ -199,8 +199,19 @@ class SearchSupportService:
     async def skip_search_model(self, request):
         """Skip searching for a specific model without cancelling entire workflow search."""
         data = await read_optional_object_payload(request)
-        progress_id = data.get("progress_id", "")
-        filename = data.get("filename", "")
+        try:
+            progress_id = read_text_field(
+                data,
+                "progress_id",
+                contract_name="Skip search model request",
+            )
+            filename = read_text_field(
+                data,
+                "filename",
+                contract_name="Skip search model request",
+            )
+        except TypeError as exc:
+            return self.web.json_response({"error": str(exc)}, status=400)
         if hasattr(self.extension, "search_tracker") and progress_id:
             self.extension.search_tracker.skip_model(progress_id, filename)
             return self.web.json_response({"skipped": True, "progress_id": progress_id, "filename": filename})

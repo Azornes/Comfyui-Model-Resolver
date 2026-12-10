@@ -757,12 +757,15 @@ def move_misplaced_model(
     Handles filename collisions without overwriting, cleans empty hidden dirs,
     and invalidates model caches.
     """
-    if not source_path or not os.path.isfile(source_path):
-        raise FileNotFoundError(f"Model file not found: {source_path}")
+    if not source_path or not isinstance(source_path, str):
+        raise ValueError("Model source_path is required")
 
     norm_source = os.path.abspath(source_path)
     if not is_path_in_configured_model_roots(norm_source, folder_paths_module):
         raise PermissionError(f"Model path is outside configured model roots: {norm_source}")
+
+    if not os.path.isfile(norm_source):
+        raise FileNotFoundError(f"Model file not found: {source_path}")
 
     norm_target_cat = normalize_category_for_placement(target_category)
     target_root = get_target_root_for_category(

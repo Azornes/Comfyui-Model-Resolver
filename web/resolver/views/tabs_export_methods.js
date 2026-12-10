@@ -209,8 +209,24 @@ export const tabsExportMethods = {
             return;
         }
 
-        this.exportLinks = this.exportLinks || {};
+        const exportScopeKey = workflowSignature || '__default__';
+        this.exportLinksByWorkflow = this.exportLinksByWorkflow || new Map();
+        if (!this.exportLinksByWorkflow.has(exportScopeKey)) {
+            if (this.exportLinksByWorkflow.size >= 32) {
+                const oldestKey = this.exportLinksByWorkflow.keys().next().value;
+                this.exportLinksByWorkflow.delete(oldestKey);
+            }
+            this.exportLinksByWorkflow.set(exportScopeKey, {});
+        }
+        this.exportLinks = this.exportLinksByWorkflow.get(exportScopeKey);
         const keyOf = (entry) => `${entry.category}|${entry.original_path}`;
+        for (const entry of entries) {
+            const key = keyOf(entry);
+            const cached = this.exportLinks[key];
+            if (entry.workflow_url && (!cached || (cached.source !== 'manual' && !cached.url))) {
+                delete this.exportLinks[key];
+            }
+        }
 
         const sourceLabels = {
             workflow: 'from workflow',
