@@ -6,6 +6,10 @@ from .ast_scanner import (
     resolve_ast_node_widget_category,
     scan_custom_node_widget_schemas,
 )
+from .inspector import (
+    inspect_custom_node,
+    list_installed_custom_nodes,
+)
 from .registry import (
     CUSTOM_NODE_MODEL_ADAPTERS,
     adapt_custom_node_loaded_model,
@@ -34,6 +38,8 @@ __all__ = [
     "get_custom_node_resolution_metadata",
     "get_custom_node_widget_categories",
     "get_node_widget_schema_hints",
+    "inspect_custom_node",
+    "list_installed_custom_nodes",
     "resolve_ast_node_widget_category",
     "scan_custom_node_widget_schemas",
     "should_skip_existing_custom_node_reference",

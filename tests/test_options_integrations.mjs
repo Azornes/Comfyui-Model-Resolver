@@ -105,3 +105,220 @@ test('Options Integrations section renders adapter cards with GitHub links, supp
     globalThis.window = previousWindow;
   }
 });
+
+test('Options Integrations Request Node Support inspector loads installed nodes, inspects workflow node, opens GitHub issue, and copies agent report', async () => {
+  const window = new Window();
+  const previousDocument = globalThis.document;
+  const previousWindow = globalThis.window;
+  const previousNavigator = globalThis.navigator;
+  globalThis.document = window.document;
+  globalThis.window = window;
+
+  const copiedTexts = [];
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      clipboard: {
+        writeText: async (text) => {
+          copiedTexts.push(text);
+        },
+      },
+    },
+  });
+
+  const openedUrls = [];
+  window.open = (url, target, features) => {
+    openedUrls.push({ url, target, features });
+    return null;
+  };
+  window.ModelResolver = {
+    getSelectedNode: () => null,
+  };
+
+  const fetchCalls = [];
+  const sampleReport = {
+    node_type: 'MyCustomLoraLoader',
+    display_name: 'My Custom LoRA Loader',
+    package_name: 'my-lora-pack',
+    repo_url: 'https://github.com/Example/my-lora-pack',
+    api_style: 'legacy_input_types',
+    integration_status: { level: 'generic_or_unintegrated', adapter_id: null },
+    js_files: ['web/lora_ui.js'],
+    js_indicators: {
+      uses_dom_widget: true,
+      uses_on_configure: true,
+      uses_set_dirty_canvas: false,
+      uses_widget_callback: true,
+    },
+    sample_node: {
+      id: 12,
+      type: 'MyCustomLoraLoader',
+      widgets_values: [['foo.safetensors']],
+    },
+    agent_prompt: 'Please add Model Resolver support for `MyCustomLoraLoader`.',
+    issue_fields: {
+      title: '[Node Support]: My Custom LoRA Loader (MyCustomLoraLoader)',
+      node_type: 'MyCustomLoraLoader / My Custom LoRA Loader',
+      package_repo: 'https://github.com/Example/my-lora-pack',
+      node_details: '```json\n{"node_type":"MyCustomLoraLoader"}\n```',
+      sample_json: '```json\n{"id":12}\n```',
+    },
+  };
+
+  try {
+    const contentElement = window.document.createElement('div');
+    const notifications = [];
+    const dialog = {
+      ...optionsMethods,
+      contentElement,
+      escapeHtml,
+      _activeOptionsSectionId: 'mr-options-section-integrations',
+      capabilities: {
+        sources: {},
+        custom_node_integrations: [],
+      },
+      showNotification: (msg, type) => notifications.push({ msg, type }),
+      getCurrentWorkflow: () => ({
+        nodes: [
+          {
+            id: 12,
+            type: 'MyCustomLoraLoader',
+            title: 'Custom LoRA Stack',
+            widgets_values: [['foo.safetensors']],
+          },
+        ],
+      }),
+      getStoredTokens: () => ({
+        download_backend: 'python',
+        download_path_mode: 'suggested',
+        download_path_templates: {},
+        search_source_enabled: {},
+      }),
+      getDownloadPathTemplateCategoryDefinitions: () => [],
+      getDefaultRootCategoryDefinitions: () => [],
+      getDownloadPathTemplatePresetDefinitions: () => [],
+      getDefaultDownloadPathTemplates: () => ({}),
+      calculateDownloadPathTemplateSubfolder: () => '',
+      normalizeDownloadPathMode: value => value || 'suggested',
+      normalizeDownloadPathValue: value => String(value || ''),
+      normalizeDownloadCategory: value => String(value || ''),
+      getSearchSourceDefinitions: () => [],
+      isSourceAvailable: () => false,
+      getSearchSourceIconName: () => 'search',
+      getSearchSourceLabel: s => s,
+      ensureDownloadDirectoriesLoaded: async () => ({}),
+      ensureDownloadRootDirectoriesLoaded: async () => ({}),
+      startRefreshButtonAnimation: () => null,
+      stopRefreshButtonAnimation: () => {},
+      getBaseModelPathMappings: () => ({}),
+      getDefaultBaseModelPathMappings: () => ({}),
+      fetchJson: async (url, options = {}) => {
+        fetchCalls.push({ url, options });
+        if (url === '/model_resolver/custom-nodes/installed') {
+          return {
+            nodes: [
+              {
+                node_type: 'MyCustomLoraLoader',
+                display_name: 'My Custom LoRA Loader',
+                package_name: 'my-lora-pack',
+                integration_level: 'generic_or_unintegrated',
+              },
+              {
+                node_type: 'OtherNode',
+                display_name: 'Other Node',
+                package_name: 'other-pack',
+                integration_level: 'adapter',
+              },
+            ],
+          };
+        }
+        if (url === '/model_resolver/custom-nodes/inspect') {
+          return sampleReport;
+        }
+        return {};
+      },
+      bindTooltips: () => {},
+      setTooltip: () => {},
+      enableWheelScrollChaining: () => {},
+      bindDropdownOutsideDismiss: () => () => {},
+      showDropdownList: () => {},
+      hideDropdownList: () => {},
+    };
+
+    dialog.displayOptions();
+
+    const toggleBtn = contentElement.querySelector('#mr-options-request-node-toggle');
+    const panel = contentElement.querySelector('#mr-options-node-request-panel');
+    const workflowSelect = contentElement.querySelector('#mr-options-request-workflow-node');
+    const searchInput = contentElement.querySelector('#mr-options-request-node-search');
+    const installedSelect = contentElement.querySelector('#mr-options-request-installed-node');
+    const previewEl = contentElement.querySelector('#mr-options-request-preview');
+    const notesInput = contentElement.querySelector('#mr-options-request-notes');
+    const openIssueBtn = contentElement.querySelector('#mr-options-request-open-issue');
+    const copyAgentBtn = contentElement.querySelector('#mr-options-request-copy-agent');
+
+    assert.equal(panel.hidden, true);
+    assert.equal(openIssueBtn.disabled, true);
+    assert.equal(copyAgentBtn.disabled, true);
+
+    toggleBtn.click();
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    assert.equal(panel.hidden, false);
+    assert.equal(toggleBtn.getAttribute('aria-expanded'), 'true');
+    assert.ok(fetchCalls.some(c => c.url === '/model_resolver/custom-nodes/installed'));
+    assert.match(workflowSelect.innerHTML, /MyCustomLoraLoader/);
+
+    searchInput.value = 'other';
+    searchInput.dispatchEvent(new window.Event('input'));
+    assert.doesNotMatch(installedSelect.innerHTML, /MyCustomLoraLoader/);
+    assert.match(installedSelect.innerHTML, /OtherNode/);
+
+    workflowSelect.value = 'top:12';
+    workflowSelect.dispatchEvent(new window.Event('change'));
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    const inspectCall = fetchCalls.find(c => c.url === '/model_resolver/custom-nodes/inspect');
+    assert.ok(inspectCall);
+    assert.deepEqual(JSON.parse(inspectCall.options.body), {
+      node_type: 'MyCustomLoraLoader',
+      sample_node: {
+        id: 12,
+        type: 'MyCustomLoraLoader',
+        title: 'Custom LoRA Stack',
+        widgets_values: [['foo.safetensors']],
+      },
+    });
+    assert.equal(openIssueBtn.disabled, false);
+    assert.equal(copyAgentBtn.disabled, false);
+    assert.match(previewEl.innerHTML, /DOM widget/);
+    assert.match(previewEl.innerHTML, /https:\/\/github\.com\/Example\/my-lora-pack/);
+
+    notesInput.value = 'Need write-back to row JSON.';
+    openIssueBtn.click();
+    assert.equal(openedUrls.length, 1);
+    const parsedUrl = new URL(openedUrls[0].url);
+    assert.equal(parsedUrl.origin + parsedUrl.pathname, 'https://github.com/Azornes/Comfyui-Model-Resolver/issues/new');
+    assert.equal(parsedUrl.searchParams.get('template'), 'custom-node-support.yml');
+    assert.equal(parsedUrl.searchParams.get('node_type'), 'MyCustomLoraLoader / My Custom LoRA Loader');
+    assert.equal(parsedUrl.searchParams.get('notes'), 'Need write-back to row JSON.');
+
+    copyAgentBtn.click();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(copiedTexts.length, 1);
+    assert.match(copiedTexts[0], /Please add Model Resolver support/);
+    assert.match(copiedTexts[0], /### User Notes\nNeed write-back to row JSON\./);
+    assert.ok(notifications.some(n => n.type === 'success'));
+  } finally {
+    globalThis.document = previousDocument;
+    globalThis.window = previousWindow;
+    if (previousNavigator === undefined) {
+      delete globalThis.navigator;
+    } else {
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: previousNavigator,
+      });
+    }
+  }
+});

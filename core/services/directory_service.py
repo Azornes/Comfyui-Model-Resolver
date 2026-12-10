@@ -1,8 +1,10 @@
 """Directory and subfolder discovery used by HTTP route adapters."""
 
+import asyncio
 import os
 
 from ..path_utils import normalize_folder_path_values, normalize_string_values
+from ..request_utils import read_optional_object_payload
 from ..routes.context import RouteContext
 
 
@@ -166,6 +168,33 @@ class DirectoryService:
                 "custom_node_integrations": get_custom_node_integrations(),
             }
         )
+
+    async def get_installed_custom_nodes(self, request):
+        """Return installed ComfyUI node definitions for node support requests."""
+        from ..custom_nodes import list_installed_custom_nodes
+
+        nodes = await asyncio.to_thread(list_installed_custom_nodes)
+        return self.web.json_response({"nodes": nodes})
+
+    async def inspect_custom_node_endpoint(self, request):
+        """Inspect a selected node type and return GitHub issue and agent payloads."""
+        from ..custom_nodes import inspect_custom_node
+
+        data = await read_optional_object_payload(request)
+        node_type = str(data.get("node_type") or "").strip()
+        if not node_type:
+            return self.web.json_response({"error": "node_type is required"}, status=400)
+        sample_node = data.get("sample_node")
+        if sample_node is not None and not isinstance(sample_node, dict):
+            return self.web.json_response(
+                {"error": "sample_node must be an object"}, status=400
+            )
+        report = await asyncio.to_thread(
+            inspect_custom_node,
+            node_type,
+            sample_node,
+        )
+        return self.web.json_response(report)
 
     async def get_subfolders(self, request):
         """Get known subfolders for a category using ComfyUI folder_paths."""

@@ -1,0 +1,43 @@
+name: Custom Node Support Request
+description: Request Model Resolver integration for a ComfyUI custom node
+title: "[Node Support]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for requesting support for a custom node! If you opened this form from **Options → Integrations** in Model Resolver, the technical details below are pre-filled automatically.
+
+  - type: input
+    id: node_type
+    attributes:
+      label: Node type & display name
+      description: Exact ComfyUI node class/ID and display title.
+      placeholder: "e.g. H3VideoLoraStackForImage / H3 Image LoRA Stack"
+    validations:
+      required: true
+
+  - type: input
+    id: package_repo
+    attributes:
+      label: Custom node package / GitHub URL
+      description: Repository URL or ComfyUI custom_nodes folder name.
+      placeholder: "e.g. https://github.com/owner/repo"
+
+  - type: textarea
+    id: node_details
+    attributes:
+      label: Detected schema, JS files & AST scan
+      description: Paste or keep the auto-generated inspection block from Model Resolver.
+
+  - type: textarea
+    id: sample_json
+    attributes:
+      label: Sample workflow node JSON
+      description: Serialized node snippet (widgets_values / inputs / outputs).
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional notes or expected behavior
+      description: Mention any special widgets, companion text fields, or edge cases.

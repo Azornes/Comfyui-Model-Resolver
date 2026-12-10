@@ -43,6 +43,20 @@ def register_directory_routes(context: RouteContext):
         error_prefix="capabilities",
         operation=directory_service.get_capabilities,
     )
+    register_service_route(
+        context,
+        path="/model_resolver/custom-nodes/installed",
+        methods=("get",),
+        error_prefix="installed custom nodes",
+        operation=directory_service.get_installed_custom_nodes,
+    )
+    register_service_route(
+        context,
+        path="/model_resolver/custom-nodes/inspect",
+        methods=("post",),
+        error_prefix="inspect custom node",
+        operation=directory_service.inspect_custom_node_endpoint,
+    )
 
     register_version_routes(routes, web, json_api_endpoint)
 

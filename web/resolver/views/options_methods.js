@@ -1,6 +1,6 @@
 import { getSvgIcon } from "../../utils/icon_utils.js";
 import { logger as frontendLogger } from "../../log_system/logger.js";
-import { escapeHtml, pollBackgroundTask, safeStorage } from "../utils/html_utils.js";
+import { copyTextWithFeedback, escapeHtml, pollBackgroundTask, safeStorage } from "../utils/html_utils.js";
 const SETTINGS_MAP = [];
 
 export const optionsMethods = {
@@ -887,13 +887,62 @@ export const optionsMethods = {
                                     <h4 class="mr-options-section-title">Custom Node Integrations</h4>
                                     <p class="mr-options-db-message">Overview of dedicated custom-node adapters, automatic widget scanning, supported features, and known limitations.</p>
                                 </div>
-                                <a class="mr-options-inline-link mr-options-integrations-request-link" href="https://github.com/Azornes/Comfyui-Model-Resolver/issues" target="_blank" rel="noopener noreferrer">
-                                    <span>Request node support</span>
+                                <button id="mr-options-request-node-toggle" type="button" class="mr-btn mr-btn-secondary" aria-expanded="false" aria-controls="mr-options-node-request-panel">
                                     <span aria-hidden="true">${getSvgIcon('externalLink')}</span>
-                                </a>
+                                    <span>Request node support</span>
+                                </button>
                             </div>
                             <div class="mr-options-grid">
                                 <div class="mr-options-panel">
+                                    <div id="mr-options-node-request-panel" class="mr-options-node-request-panel" hidden>
+                                        <div class="mr-options-node-request-head">
+                                            <div>
+                                                <h5 class="mr-options-integration-title">Inspect Custom Node for GitHub Issue or AI Agent</h5>
+                                                <p class="mr-options-db-message">Pick a node from your current workflow or installed ComfyUI nodes to collect its schema, GitHub link, JS widgets, and serialized sample.</p>
+                                            </div>
+                                            <a class="mr-options-inline-link mr-options-integrations-request-link" href="https://github.com/Azornes/Comfyui-Model-Resolver/issues/new?template=custom-node-support.yml" target="_blank" rel="noopener noreferrer">
+                                                <span>Blank issue</span>
+                                                <span aria-hidden="true">${getSvgIcon('externalLink')}</span>
+                                            </a>
+                                        </div>
+                                        <div class="mr-options-node-request-controls">
+                                            <div class="mr-options-node-request-field">
+                                                <label class="mr-options-label" for="mr-options-request-workflow-node">From current workflow</label>
+                                                <div class="mr-options-node-request-inline">
+                                                    <select id="mr-options-request-workflow-node" class="mr-options-input">
+                                                        <option value="">Select a node from workflow...</option>
+                                                    </select>
+                                                    <button id="mr-options-request-use-selected" type="button" class="mr-btn mr-btn-secondary mr-btn-sm">Use selected</button>
+                                                </div>
+                                            </div>
+                                            <div class="mr-options-node-request-field">
+                                                <label class="mr-options-label" for="mr-options-request-node-search">Or search installed ComfyUI nodes</label>
+                                                <div class="mr-options-node-request-inline">
+                                                    <input id="mr-options-request-node-search" class="mr-options-input" type="text" placeholder="Filter by node name, type, or package...">
+                                                    <select id="mr-options-request-installed-node" class="mr-options-input">
+                                                        <option value="">Loading installed nodes...</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                            <div class="mr-options-node-request-field">
+                                                <label class="mr-options-label" for="mr-options-request-notes">Notes / expected behavior (optional)</label>
+                                                <textarea id="mr-options-request-notes" class="mr-options-input mr-options-node-request-notes" rows="2" placeholder="Optional: describe what widgets hold models or what isn't working..."></textarea>
+                                            </div>
+                                        </div>
+                                        <div id="mr-options-request-preview" class="mr-options-node-request-preview">
+                                            <div class="mr-options-db-message">Select a node above to inspect its schema and prepare a GitHub Issue or Agent prompt.</div>
+                                        </div>
+                                        <div class="mr-options-node-request-actions">
+                                            <button id="mr-options-request-open-issue" type="button" class="mr-btn mr-btn-primary" disabled>
+                                                <span aria-hidden="true">${getSvgIcon('externalLink')}</span>
+                                                <span>Open Pre-filled GitHub Issue</span>
+                                            </button>
+                                            <button id="mr-options-request-copy-agent" type="button" class="mr-btn mr-btn-secondary" disabled>
+                                                <span aria-hidden="true">${getSvgIcon('copy')}</span>
+                                                <span>Copy for Agent / Issue</span>
+                                            </button>
+                                        </div>
+                                    </div>
                                     <div class="mr-options-integrations-overview">
                                         <div class="mr-options-integration-overview-card">
                                             <strong>Automatic INPUT_TYPES Scanner</strong>
@@ -1235,6 +1284,16 @@ export const optionsMethods = {
         const metadataBuildControls = this.contentElement.querySelector('#mr-options-metadata-build-controls');
         const metadataBuildStack = this.contentElement.querySelector('.mr-options-build-stack');
         const integrationsListEl = this.contentElement.querySelector('#mr-options-integrations-list');
+        const requestNodeToggleBtn = this.contentElement.querySelector('#mr-options-request-node-toggle');
+        const requestNodePanel = this.contentElement.querySelector('#mr-options-node-request-panel');
+        const requestWorkflowNodeSelect = this.contentElement.querySelector('#mr-options-request-workflow-node');
+        const requestUseSelectedBtn = this.contentElement.querySelector('#mr-options-request-use-selected');
+        const requestNodeSearchInput = this.contentElement.querySelector('#mr-options-request-node-search');
+        const requestInstalledNodeSelect = this.contentElement.querySelector('#mr-options-request-installed-node');
+        const requestNotesInput = this.contentElement.querySelector('#mr-options-request-notes');
+        const requestPreviewEl = this.contentElement.querySelector('#mr-options-request-preview');
+        const requestOpenIssueBtn = this.contentElement.querySelector('#mr-options-request-open-issue');
+        const requestCopyAgentBtn = this.contentElement.querySelector('#mr-options-request-copy-agent');
         const optionsMain = this.contentElement.querySelector('.mr-options-main');
         const navButtons = Array.from(this.contentElement.querySelectorAll('.mr-options-nav-btn'));
         const optionSections = Array.from(this.contentElement.querySelectorAll('.mr-options-section'));
@@ -3244,6 +3303,220 @@ export const optionsMethods = {
             }
         };
 
+        let currentInspectedNodeReport = null;
+        let workflowRequestNodes = [];
+
+        const escIntegrations = (value) => (
+            typeof this.escapeHtml === 'function' ? this.escapeHtml(value) : escapeHtml(value)
+        );
+
+        const collectWorkflowNodesForRequest = () => {
+            const workflow = typeof this.getCurrentWorkflow === 'function'
+                ? this.getCurrentWorkflow()
+                : null;
+            const entries = [];
+            if (Array.isArray(workflow?.nodes)) {
+                for (const node of workflow.nodes) {
+                    if (!node || typeof node !== 'object' || !node.type) continue;
+                    entries.push({
+                        key: `top:${node.id}`,
+                        node_type: String(node.type),
+                        title: String(node.title || node.type),
+                        node_id: node.id,
+                        sample_node: node,
+                    });
+                }
+            }
+            const subgraphs = Array.isArray(workflow?.definitions?.subgraphs)
+                ? workflow.definitions.subgraphs
+                : [];
+            for (const sg of subgraphs) {
+                if (!Array.isArray(sg?.nodes)) continue;
+                for (const node of sg.nodes) {
+                    if (!node || typeof node !== 'object' || !node.type) continue;
+                    entries.push({
+                        key: `sub:${sg.id || ''}:${node.id}`,
+                        node_type: String(node.type),
+                        title: String(node.title || node.type),
+                        node_id: node.id,
+                        subgraph_name: String(sg.name || sg.id || ''),
+                        sample_node: node,
+                    });
+                }
+            }
+            return entries;
+        };
+
+        const populateWorkflowRequestSelect = () => {
+            if (!requestWorkflowNodeSelect) return;
+            workflowRequestNodes = collectWorkflowNodesForRequest();
+            const options = [
+                '<option value="">Select a node from workflow...</option>',
+                ...workflowRequestNodes.map((entry) => {
+                    const scopePrefix = entry.subgraph_name ? `[${entry.subgraph_name}] ` : '';
+                    const label = `${scopePrefix}#${entry.node_id} — ${entry.title} (${entry.node_type})`;
+                    return `<option value="${escIntegrations(entry.key)}">${escIntegrations(label)}</option>`;
+                }),
+            ];
+            requestWorkflowNodeSelect.innerHTML = options.join('');
+        };
+
+        const renderInstalledNodeOptions = (filterText = '') => {
+            if (!requestInstalledNodeSelect) return;
+            const allNodes = Array.isArray(this.installedCustomNodesCache)
+                ? this.installedCustomNodesCache
+                : [];
+            const terms = String(filterText || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+            const filtered = allNodes.filter((item) => {
+                if (!terms.length) return true;
+                const haystack = `${item.node_type || ''} ${item.display_name || ''} ${item.package_name || ''}`.toLowerCase();
+                return terms.every(term => haystack.includes(term));
+            }).slice(0, 250);
+
+            const previousValue = requestInstalledNodeSelect.value;
+            const options = [
+                `<option value="">${filtered.length ? `Select an installed node (${filtered.length})...` : 'No matching installed nodes'}</option>`,
+                ...filtered.map((item) => {
+                    const pkg = item.package_name ? ` — ${item.package_name}` : '';
+                    const integratedTag = item.integration_level === 'adapter'
+                        ? ' [adapter]'
+                        : (item.integration_level === 'static_rule' ? ' [mapped]' : '');
+                    const label = `${item.display_name || item.node_type} (${item.node_type})${pkg}${integratedTag}`;
+                    return `<option value="${escIntegrations(item.node_type)}">${escIntegrations(label)}</option>`;
+                }),
+            ];
+            requestInstalledNodeSelect.innerHTML = options.join('');
+            if (previousValue && filtered.some(item => item.node_type === previousValue)) {
+                requestInstalledNodeSelect.value = previousValue;
+            }
+        };
+
+        const loadInstalledNodesForRequest = async () => {
+            if (!requestInstalledNodeSelect) return;
+            if (!Array.isArray(this.installedCustomNodesCache)) {
+                try {
+                    const data = await this.fetchJson(
+                        '/model_resolver/custom-nodes/installed',
+                        { silent: true },
+                        'Load installed custom nodes'
+                    );
+                    this.installedCustomNodesCache = Array.isArray(data?.nodes) ? data.nodes : [];
+                } catch (error) {
+                    console.warn('Model Resolver: failed to load installed custom nodes:', error);
+                    requestInstalledNodeSelect.innerHTML = '<option value="">Could not load installed nodes</option>';
+                    return;
+                }
+            }
+            renderInstalledNodeOptions(requestNodeSearchInput?.value || '');
+        };
+
+        const renderInspectedNodePreview = (report = null) => {
+            currentInspectedNodeReport = report;
+            if (requestOpenIssueBtn) requestOpenIssueBtn.disabled = !report;
+            if (requestCopyAgentBtn) requestCopyAgentBtn.disabled = !report;
+            if (!requestPreviewEl) return;
+
+            if (!report) {
+                requestPreviewEl.innerHTML = '<div class="mr-options-db-message">Select a node above to inspect its schema and prepare a GitHub Issue or Agent prompt.</div>';
+                return;
+            }
+
+            const repoUrl = /^https?:\/\//i.test(String(report.repo_url || '').trim())
+                ? String(report.repo_url).trim()
+                : '';
+            const jsFiles = Array.isArray(report.js_files) ? report.js_files : [];
+            const indicators = report.js_indicators || {};
+            const indicatorTags = [
+                indicators.uses_dom_widget ? 'DOM widget' : '',
+                indicators.uses_on_configure ? 'onConfigure' : '',
+                indicators.uses_set_dirty_canvas ? 'setDirtyCanvas' : '',
+                indicators.uses_widget_callback ? 'widget.callback' : '',
+            ].filter(Boolean);
+            const supportLevel = report.integration_status?.level || 'generic_or_unintegrated';
+            const supportLabel = supportLevel === 'adapter'
+                ? `Dedicated adapter (${report.integration_status?.adapter_id || ''})`
+                : (supportLevel === 'static_rule' ? 'Static widget rule' : 'Not specifically integrated');
+
+            requestPreviewEl.innerHTML = `
+                <div class="mr-options-node-request-summary">
+                    <div><span>Node:</span> <code>${escIntegrations(report.node_type || '')}</code> (${escIntegrations(report.display_name || '')})</div>
+                    <div><span>Package:</span> <code>${escIntegrations(report.package_name || 'unknown')}</code>${repoUrl ? ` · <a class="mr-options-inline-link" href="${escIntegrations(repoUrl)}" target="_blank" rel="noopener noreferrer">GitHub</a>` : ''}</div>
+                    <div><span>Definition:</span> <code>${escIntegrations(report.api_style || 'unknown')}</code> · <span>Support:</span> <strong>${escIntegrations(supportLabel)}</strong></div>
+                    <div><span>Frontend JS:</span> ${jsFiles.length} file(s)${indicatorTags.length ? ` (${escIntegrations(indicatorTags.join(', '))})` : ''} · <span>Sample attached:</span> ${report.sample_node ? 'Yes' : 'No'}</div>
+                </div>
+            `;
+        };
+
+        const runCustomNodeInspect = async (nodeType, sampleNode = null) => {
+            const cleanType = String(nodeType || '').trim();
+            if (!cleanType) {
+                renderInspectedNodePreview(null);
+                return;
+            }
+            if (requestPreviewEl) {
+                requestPreviewEl.innerHTML = '<div class="mr-options-db-message">Inspecting node metadata...</div>';
+            }
+            try {
+                const report = await this.fetchJson(
+                    '/model_resolver/custom-nodes/inspect',
+                    {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            node_type: cleanType,
+                            sample_node: sampleNode || undefined,
+                        }),
+                        silent: true,
+                    },
+                    'Inspect custom node'
+                );
+                renderInspectedNodePreview(report);
+            } catch (error) {
+                console.warn('Model Resolver: node inspection failed:', error);
+                renderInspectedNodePreview(null);
+                if (requestPreviewEl) {
+                    requestPreviewEl.innerHTML = '<div class="mr-options-db-message is-invalid">Could not inspect the selected node.</div>';
+                }
+            }
+        };
+
+        const buildGitHubIssueUrlForReport = (report, notes = '') => {
+            const fields = report?.issue_fields || {};
+            const baseUrl = 'https://github.com/Azornes/Comfyui-Model-Resolver/issues/new';
+            const params = new URLSearchParams({
+                template: 'custom-node-support.yml',
+                title: String(fields.title || `[Node Support]: ${report?.node_type || ''}`),
+                node_type: String(fields.node_type || report?.node_type || ''),
+                package_repo: String(fields.package_repo || report?.package_name || ''),
+                node_details: String(fields.node_details || ''),
+                sample_json: String(fields.sample_json || ''),
+                notes: String(notes || '').trim(),
+            });
+            let url = `${baseUrl}?${params.toString()}`;
+            let truncatedForUrl = false;
+            if (url.length > 7500) {
+                truncatedForUrl = true;
+                params.set('sample_json', 'Sample JSON too large for URL — paste from "Copy for Agent / Issue".');
+                url = `${baseUrl}?${params.toString()}`;
+                if (url.length > 7500) {
+                    params.set('node_details', 'Details too large for URL — paste from "Copy for Agent / Issue".');
+                    url = `${baseUrl}?${params.toString()}`;
+                }
+            }
+            return { url, truncatedForUrl };
+        };
+
+        const openRequestNodePanel = (open = true) => {
+            if (!requestNodePanel) return;
+            requestNodePanel.hidden = !open;
+            if (requestNodeToggleBtn) {
+                requestNodeToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            }
+            if (open) {
+                populateWorkflowRequestSelect();
+                loadInstalledNodesForRequest();
+            }
+        };
+
         const setVisibleSection = (targetId) => {
             this._activeOptionsSectionId = targetId;
             optionSections.forEach((section) => {
@@ -3731,9 +4004,106 @@ export const optionsMethods = {
                     loadHfIndexStatus();
                 } else if (targetId === 'mr-options-section-integrations') {
                     loadCustomNodeIntegrations();
+                    if (requestNodePanel && !requestNodePanel.hidden) {
+                        populateWorkflowRequestSelect();
+                        loadInstalledNodesForRequest();
+                    }
                 }
             });
         });
+
+        if (requestNodeToggleBtn) {
+            requestNodeToggleBtn.addEventListener('click', () => {
+                const isOpen = requestNodePanel ? !requestNodePanel.hidden : false;
+                openRequestNodePanel(!isOpen);
+            });
+        }
+
+        if (requestWorkflowNodeSelect) {
+            requestWorkflowNodeSelect.addEventListener('change', () => {
+                const selectedKey = requestWorkflowNodeSelect.value;
+                const entry = workflowRequestNodes.find(item => item.key === selectedKey);
+                if (!entry) return;
+                if (requestInstalledNodeSelect) {
+                    requestInstalledNodeSelect.value = '';
+                }
+                runCustomNodeInspect(entry.node_type, entry.sample_node);
+            });
+        }
+
+        if (requestUseSelectedBtn) {
+            requestUseSelectedBtn.addEventListener('click', () => {
+                const selectedNode = window.ModelResolver?.getSelectedNode?.();
+                const nodeType = String(selectedNode?.comfyClass || selectedNode?.type || '').trim();
+                if (!selectedNode || !nodeType) {
+                    this.showNotification?.('Select a node on the ComfyUI canvas first.', 'warning');
+                    return;
+                }
+                populateWorkflowRequestSelect();
+                const matchingEntry = workflowRequestNodes.find(
+                    item => String(item.node_id) === String(selectedNode.id) && item.node_type === nodeType
+                );
+                if (matchingEntry && requestWorkflowNodeSelect) {
+                    requestWorkflowNodeSelect.value = matchingEntry.key;
+                }
+                const sampleNode = matchingEntry?.sample_node || {
+                    id: selectedNode.id,
+                    type: nodeType,
+                    title: selectedNode.title || nodeType,
+                    widgets_values: Array.isArray(selectedNode.widgets_values)
+                        ? selectedNode.widgets_values
+                        : (Array.isArray(selectedNode.widgets)
+                            ? selectedNode.widgets.filter(w => w?.options?.serialize !== false && w?.serialize !== false).map(w => w?.value)
+                            : undefined),
+                };
+                runCustomNodeInspect(nodeType, sampleNode);
+            });
+        }
+
+        if (requestNodeSearchInput) {
+            requestNodeSearchInput.addEventListener('input', () => {
+                renderInstalledNodeOptions(requestNodeSearchInput.value);
+            });
+        }
+
+        if (requestInstalledNodeSelect) {
+            requestInstalledNodeSelect.addEventListener('change', () => {
+                const nodeType = requestInstalledNodeSelect.value;
+                if (!nodeType) return;
+                if (requestWorkflowNodeSelect) {
+                    requestWorkflowNodeSelect.value = '';
+                }
+                const matchingWorkflowNode = workflowRequestNodes.find(item => item.node_type === nodeType);
+                runCustomNodeInspect(nodeType, matchingWorkflowNode?.sample_node || null);
+            });
+        }
+
+        if (requestOpenIssueBtn) {
+            requestOpenIssueBtn.addEventListener('click', () => {
+                if (!currentInspectedNodeReport) return;
+                const notes = requestNotesInput?.value || '';
+                const { url, truncatedForUrl } = buildGitHubIssueUrlForReport(currentInspectedNodeReport, notes);
+                if (truncatedForUrl) {
+                    this.showNotification?.('Payload shortened for GitHub URL — use "Copy for Agent / Issue" for full details.', 'info');
+                }
+                window.open(url, '_blank', 'noopener,noreferrer');
+            });
+        }
+
+        if (requestCopyAgentBtn) {
+            requestCopyAgentBtn.addEventListener('click', async () => {
+                if (!currentInspectedNodeReport) return;
+                const notes = String(requestNotesInput?.value || '').trim();
+                const basePrompt = String(currentInspectedNodeReport.agent_prompt || '');
+                const fullText = notes
+                    ? `${basePrompt}\n\n### User Notes\n${notes}`
+                    : basePrompt;
+                await copyTextWithFeedback(fullText, requestCopyAgentBtn, {
+                    successText: 'Copied!',
+                });
+                this.showNotification?.('Node integration report copied to clipboard.', 'success');
+            });
+        }
 
         if (modelListCheckBtn) {
             modelListCheckBtn.addEventListener('click', () => {
