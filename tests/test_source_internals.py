@@ -80,6 +80,7 @@ from core.sources.common import (
     probe_remote_file_size,
     resolve_file_size,
 )
+from core.sources.huggingface import build_huggingface_custom_result
 from core.type_utils import prepare_remote_size_probe_url
 
 # ---------------------------------------------------------------------------
@@ -2252,3 +2253,27 @@ class CivitaiRequestOptimizationTests(unittest.TestCase):
         result = _find_civitai_file_in_model(1, "target.safetensors", exact_only=True)
         self.assertEqual(result.filename, "target.safetensors")
         resolve.assert_called_once_with(1, 2, None)
+
+
+class HuggingFaceCustomUrlTests(unittest.TestCase):
+    @patch("core.sources.huggingface.get_huggingface_card_metadata")
+    @patch("core.sources.huggingface._get_repo_tree")
+    def test_rejects_non_model_hf_shorthand_url(self, mock_repo_tree, mock_card_meta):
+        result = build_huggingface_custom_result("hf://owner/repo/README.md")
+        self.assertIsNone(result)
+        mock_repo_tree.assert_not_called()
+        mock_card_meta.assert_not_called()
+
+    @patch("core.sources.huggingface.resolve_file_size", return_value=2048)
+    @patch("core.sources.huggingface.get_huggingface_card_metadata", return_value={"preview_url": "", "trained_words": []})
+    @patch("core.sources.huggingface._get_repo_tree", return_value=[{"path": "sub/model.safetensors", "size": 2048}])
+    def test_accepts_model_file_hf_shorthand_url(self, mock_repo_tree, mock_card_meta, mock_resolve_size):
+        result = build_huggingface_custom_result("hf://owner/repo/sub/model.safetensors")
+        self.assertIsNotNone(result)
+        self.assertEqual(result.filename, "model.safetensors")
+        self.assertEqual(result.source, "huggingface")
+        self.assertEqual(result.size, 2048)
+        mock_repo_tree.assert_called_once()
+        mock_card_meta.assert_called_once()
+        mock_resolve_size.assert_called_once()
+

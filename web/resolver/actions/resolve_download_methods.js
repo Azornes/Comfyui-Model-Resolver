@@ -129,8 +129,21 @@ export const resolveDownloadMethods = {
         };
 
         if (missing.download_source?.url) {
-            const dsSource = String(missing.download_source.source || '').toLowerCase();
-            if (!isResultRemoved(missing.download_source, [dsSource, 'workflow'])) {
+            const rawSource = String(missing.download_source.source || '').trim().toLowerCase();
+            const hyphenSource = rawSource.replace(/_/g, '-');
+            const sourceAliases = {
+                lora_manager_archive: 'lora-archive',
+                model_list: 'model-list',
+            };
+            const isFromWorkflow = missing.download_source.url_source === 'workflow';
+            const candidateKeys = [
+                isFromWorkflow ? 'workflow-url' : '',
+                rawSource,
+                hyphenSource,
+                sourceAliases[rawSource] || '',
+                'workflow',
+            ].filter(Boolean);
+            if (!isResultRemoved(missing.download_source, candidateKeys)) {
                 return {
                     ...missing.download_source,
                     directory: missing.download_source.directory || missing.download_source.category || missing.category || 'checkpoints'

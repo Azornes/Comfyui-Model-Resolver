@@ -1788,7 +1788,7 @@ def build_huggingface_custom_result(
 
     filename = get_filename_from_path(file_path)
     download_url = get_huggingface_download_url(repo_id, file_path, branch)
-    if not looks_like_model_file(download_url, expected_filename or filename):
+    if not looks_like_model_file(download_url, expected_filename):
         return None
 
     headers = {}
