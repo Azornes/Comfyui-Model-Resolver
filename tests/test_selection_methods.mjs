@@ -72,3 +72,28 @@ test('missing model selection methods honor explicit arrays and do not mutate th
   );
   assert.deepEqual(selectedModels, before);
 });
+
+test('selection methods exclude Bad type and Bad folder 100% local matches from exact matches', () => {
+  const models = [
+    { id: 'true_exact', localConfidence: 100, badType: false, badFolder: false },
+    { id: 'bad_type_100', localConfidence: 100, badType: true, badFolder: false },
+    { id: 'bad_folder_100', localConfidence: 100, badType: false, badFolder: true },
+  ];
+  const dialog = {
+    ...selectionMethods,
+    ...createDialog(models),
+    getLocalMatchBadTypeWarning: (model) => (model.badType ? { tooltip: 'Bad type' } : null),
+    getLocalMatchBadFolderWarning: (model) => (model.badFolder ? { tooltip: 'Bad folder' } : null),
+  };
+
+  assert.deepEqual(ids(selectionMethods.getMissingWithExactLocalMatches.call(dialog)), ['true_exact']);
+  assert.deepEqual(
+    ids(selectionMethods.getMissingWithoutExactLocalMatches.call(dialog)),
+    ['bad_type_100', 'bad_folder_100'],
+  );
+  assert.deepEqual(
+    ids(selectionMethods.getMissingWithPartialLocalMatches.call(dialog)),
+    ['bad_type_100', 'bad_folder_100'],
+  );
+});
+

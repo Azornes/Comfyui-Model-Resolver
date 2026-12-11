@@ -288,9 +288,11 @@ test('queue storage formats dates and returns folder context only when actionabl
   const contextData = context.getDownloadHistoryFolderContext({
     filename: 'model.safetensors',
     workflowLabel: 'workflow-id',
+    sourceUrl: 'https://civitai.com/models/12345',
   });
   assert.equal(contextData.workflow_id, 'workflow-id');
   assert.equal(contextData.open_folder_label, '');
+  assert.equal(contextData.source_url, 'https://civitai.com/models/12345');
 });
 
 test('queue storage removes entries by id or fallback index', () => {

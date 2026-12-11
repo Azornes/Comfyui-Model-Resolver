@@ -670,3 +670,66 @@ def test_reference_resolution_uses_folder_paths_when_scanner_is_not_available(tm
             "checkpoints",
             str(model_path),
         )
+
+
+def test_connected_outer_promoted_subgraph_widget_is_ignored():
+    workflow = {
+        "nodes": [
+            {
+                "id": 1,
+                "type": "PrimitiveNode",
+                "outputs": [{"name": "STRING", "type": "COMBO", "links": [1]}],
+                "widgets_values": ["upstream.safetensors"],
+            },
+            {
+                "id": 10,
+                "type": "subgraph-wired",
+                "inputs": [
+                    {
+                        "name": "ckpt_name",
+                        "type": "COMBO",
+                        "widget": {"name": "ckpt_name"},
+                        "link": 1,
+                    }
+                ],
+                "outputs": [{"name": "MODEL", "type": "MODEL", "links": [2]}],
+                "properties": {"proxyWidgets": [["101", "ckpt_name"]]},
+                "widgets_values": ["stale_wired_value.safetensors"],
+            },
+        ],
+        "links": [[1, 1, 0, 10, 0, "COMBO"]],
+        "definitions": {
+            "subgraphs": [
+                {
+                    "id": "subgraph-wired",
+                    "name": "Wired SG",
+                    "nodes": [
+                        {
+                            "id": 101,
+                            "type": "CheckpointLoaderSimple",
+                            "inputs": [
+                                {
+                                    "name": "ckpt_name",
+                                    "type": "COMBO",
+                                    "widget": {"name": "ckpt_name"},
+                                    "link": None,
+                                }
+                            ],
+                            "outputs": [{"name": "MODEL", "type": "MODEL", "links": [2]}],
+                            "widgets_values": ["inner_default.safetensors"],
+                        }
+                    ],
+                }
+            ]
+        },
+    }
+
+    refs = analysis.analyze_workflow_models(workflow, available_models=[])
+
+    assert not any(
+        ref.original_path == "stale_wired_value.safetensors" for ref in refs
+    )
+    assert not any(
+        ref.original_path == "inner_default.safetensors" for ref in refs
+    )
+

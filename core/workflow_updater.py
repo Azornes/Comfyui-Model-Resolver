@@ -111,18 +111,21 @@ def get_base_directory_for_model(
     # If we have the full path, try to find the category base directory
     if model.path:
         full_path = model.path
-        # Import here to avoid circular dependency
-        import folder_paths
+        try:
+            # Import here to avoid circular dependency
+            import folder_paths
 
-        # Try to get category directories
-        if category in folder_paths.folder_names_and_paths:
-            category_paths = normalize_folder_path_values(
-                folder_paths.get_folder_paths(category)
-            )
-            # Find which base directory this path belongs to
-            for base_dir in category_paths:
-                if is_path_within(full_path, base_dir):
-                    return base_dir
+            # Try to get category directories
+            if category in folder_paths.folder_names_and_paths:
+                category_paths = normalize_folder_path_values(
+                    folder_paths.get_folder_paths(category)
+                )
+                # Find which base directory this path belongs to
+                for base_dir in category_paths:
+                    if is_path_within(full_path, base_dir):
+                        return base_dir
+        except Exception:
+            pass
 
     return None
 
@@ -336,24 +339,17 @@ def _clean_public_model_url(candidate: Any) -> str:
 
 
 def _resolve_model_link_for_resolution(resolution: Resolution) -> str:
-    """Return a clean public download URL from resolution metadata or local sidecar."""
-    candidates: List[Any] = []
+    """Return a clean public download URL from resolved model metadata, local sidecar, or matching reference."""
+    model_candidates: List[Any] = []
     if resolution.resolved_model:
-        candidates.extend(
+        model_candidates.extend(
             (
                 resolution.resolved_model.extra_value("download_url"),
                 resolution.resolved_model.extra_value("url"),
             )
         )
-    if resolution.reference:
-        candidates.extend(
-            (
-                resolution.reference.extra_value("download_url"),
-                resolution.reference.extra_value("workflow_url"),
-            )
-        )
 
-    for candidate in candidates:
+    for candidate in model_candidates:
         cleaned = _clean_public_model_url(candidate)
         if cleaned:
             return cleaned
@@ -369,11 +365,42 @@ def _resolve_model_link_for_resolution(resolution: Resolution) -> str:
                 resolved_path,
                 model=resolution.resolved_model,
             )
-            cleaned = _clean_public_model_url(sidecar.get("download_url"))
-            if cleaned:
-                return cleaned
+            for key in ("download_url", "url", "source_url"):
+                cleaned = _clean_public_model_url(sidecar.get(key))
+                if cleaned:
+                    return cleaned
         except Exception as exc:
             log.debug(f"Could not read sidecar link for {resolved_path}: {exc}")
+
+    if resolution.reference:
+        cleaned_download = _clean_public_model_url(
+            resolution.reference.extra_value("download_url")
+        )
+        if cleaned_download:
+            return cleaned_download
+
+        # Only reuse the previous workflow_url when resolving to the same model filename;
+        # never stamp a replaced missing model's stale link onto a different local model.
+        old_basename = os.path.basename(
+            str(resolution.reference.original_path or "").replace("\\", "/")
+        ).lower()
+        new_basename = os.path.basename(
+            str(
+                resolved_path
+                or (
+                    resolution.resolved_model.relative_path
+                    or resolution.resolved_model.filename
+                    if resolution.resolved_model
+                    else ""
+                )
+            ).replace("\\", "/")
+        ).lower()
+        if old_basename and new_basename and old_basename == new_basename:
+            cleaned_wf_url = _clean_public_model_url(
+                resolution.reference.extra_value("workflow_url")
+            )
+            if cleaned_wf_url:
+                return cleaned_wf_url
 
     return ""
 

@@ -329,7 +329,7 @@ export const workflowUpdateMethods = {
         }
     },
 
-    findGraphWidgetForResolution(graphNode, workflowNode, resolution) {
+    findGraphWidgetForResolution(graphNode, workflowNode, resolution, claimedByWidgetIndex = null) {
         if (!graphNode || !Array.isArray(graphNode.widgets)) return null;
 
         const widgets = graphNode.widgets;
@@ -338,21 +338,50 @@ export const workflowUpdateMethods = {
         const widgetName = resolution?.widget_name;
         const widgetIndex = Number(resolution?.widget_index);
 
+        const isClaimedByOtherSlot = (w) => {
+            if (!claimedByWidgetIndex || !w) return false;
+            return claimedByWidgetIndex.has(w) && claimedByWidgetIndex.get(w) !== widgetIndex;
+        };
+
+        const serializableWidgets = widgets.filter(w => w && w.options?.serialize !== false && w.type !== 'button');
+        const matchesResolutionValue = (w) => {
+            if (!w) return false;
+            if (nestedKey && origPath) {
+                return Boolean(w.value && typeof w.value === 'object' && w.value[nestedKey] === origPath);
+            }
+            if (origPath) {
+                return w.value === origPath;
+            }
+            return false;
+        };
+
+        // 0. Exact slot match: when multiple widgets on the same node share the same
+        //    original_path (e.g. DualCLIPLoader / TripleCLIPLoader / rgthree stacks),
+        //    prefer the widget at widgetIndex if its value already matches.
+        if (Number.isInteger(widgetIndex) && widgetIndex >= 0) {
+            const indexedCandidates = [serializableWidgets[widgetIndex], widgets[widgetIndex]];
+            for (const candidate of indexedCandidates) {
+                if (candidate && !isClaimedByOtherSlot(candidate) && matchesResolutionValue(candidate)) {
+                    return candidate;
+                }
+            }
+        }
+
         // 1. Content match for dictionary values (e.g. rgthree Power Lora Loader where widget.value = { lora: '...', on: true, ... })
         if (nestedKey && origPath) {
-            const match = widgets.find(w => w?.value && typeof w.value === 'object' && w.value[nestedKey] === origPath);
+            const match = widgets.find(w => !isClaimedByOtherSlot(w) && w?.value && typeof w.value === 'object' && w.value[nestedKey] === origPath);
             if (match) return match;
         }
 
         // 2. Direct string value match
         if (origPath) {
-            const match = widgets.find(w => w?.value === origPath);
+            const match = widgets.find(w => !isClaimedByOtherSlot(w) && w?.value === origPath);
             if (match) return match;
         }
 
         // 3. Widget name match
         if (widgetName) {
-            const match = widgets.find(w => w?.name === widgetName);
+            const match = widgets.find(w => !isClaimedByOtherSlot(w) && w?.name === widgetName);
             if (match) return match;
         }
 
@@ -365,7 +394,6 @@ export const workflowUpdateMethods = {
         }
 
         // 5. Match serializable widgets by index (excluding non-serialized UI decorations like dividers, headers, buttons)
-        const serializableWidgets = widgets.filter(w => w && w.options?.serialize !== false && w.type !== 'button');
         if (Number.isInteger(widgetIndex) && widgetIndex >= 0 && widgetIndex < serializableWidgets.length) {
             return serializableWidgets[widgetIndex];
         }
@@ -388,6 +416,7 @@ export const workflowUpdateMethods = {
             ? graph.nodes
             : (Array.isArray(graph._nodes) ? graph._nodes : []);
         const updates = new Map();
+        const claimedWidgetsByNode = new Map();
 
         for (const resolution of resolutions) {
             if (resolution?.is_top_level === false) return false;
@@ -408,12 +437,18 @@ export const workflowUpdateMethods = {
                 || graphNode?.type === 'H3VideoLoraStackForImage'
                 || workflowNode?.type === 'H3VideoLoraStackForImage';
             if (isH3LoraStackNode) return false;
+            let claimedByWidgetIndex = claimedWidgetsByNode.get(nodeId);
+            if (!claimedByWidgetIndex) {
+                claimedByWidgetIndex = new Map();
+                claimedWidgetsByNode.set(nodeId, claimedByWidgetIndex);
+            }
             const widget = typeof this.findGraphWidgetForResolution === 'function'
-                ? this.findGraphWidgetForResolution(graphNode, workflowNode, resolution)
+                ? this.findGraphWidgetForResolution(graphNode, workflowNode, resolution, claimedByWidgetIndex)
                 : graphNode?.widgets?.[widgetIndex];
             if (!workflowNode || !graphNode || !widget || !Array.isArray(workflowNode.widgets_values)) {
                 return false;
             }
+            claimedByWidgetIndex.set(widget, widgetIndex);
 
             updates.set(`${nodeId}:${widgetIndex}`, {
                 graphNode,

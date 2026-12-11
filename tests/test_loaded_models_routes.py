@@ -644,3 +644,97 @@ async def test_loaded_models_route_resolves_path_for_embedded_fallback_models():
         == r"C:\models\vae\MINIMAXH3\minimax_h3_image_vae_fp16.safetensors"
     )
     assert body["loaded_models"][0]["exists"] is True
+
+
+@pytest.mark.asyncio
+async def test_loaded_models_route_isolates_same_basename_across_categories(tmp_path):
+    ckpt_dir = tmp_path / "checkpoints"
+    lora_dir = tmp_path / "loras"
+    ckpt_dir.mkdir()
+    lora_dir.mkdir()
+
+    ckpt_path = ckpt_dir / "shared_model.safetensors"
+    lora_path = lora_dir / "shared_model.safetensors"
+    ckpt_path.write_bytes(b"ckpt")
+    lora_path.write_bytes(b"lora")
+
+    (ckpt_dir / "shared_model.metadata.json").write_text(
+        json.dumps(
+            {
+                "source": "civitai",
+                "download_url": "https://civitai.com/api/download/models/1001",
+                "sha256": "a" * 64,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (lora_dir / "shared_model.metadata.json").write_text(
+        json.dumps(
+            {
+                "source": "huggingface",
+                "download_url": "https://huggingface.co/org/lora/resolve/main/shared_model.safetensors",
+                "sha256": "b" * 64,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    inventory = {
+        "available_models": [
+            {
+                "relative_path": "shared_model.safetensors",
+                "path": str(ckpt_path),
+                "category": "checkpoints",
+            },
+            {
+                "relative_path": "shared_model.safetensors",
+                "path": str(lora_path),
+                "category": "loras",
+            },
+        ],
+        "model_refs": [
+            {
+                "original_path": "shared_model.safetensors",
+                "node_id": 1,
+                "widget_index": 0,
+                "node_type": "CheckpointLoaderSimple",
+                "category": "checkpoints",
+                "exists": True,
+            },
+            {
+                "original_path": "shared_model.safetensors",
+                "node_id": 2,
+                "widget_index": 0,
+                "node_type": "LoraLoader",
+                "category": "loras",
+                "exists": True,
+            },
+        ],
+    }
+    handlers, _ = _build_routes(inventory)
+    workflow = {
+        "nodes": [
+            {"id": 1, "type": "CheckpointLoaderSimple"},
+            {"id": 2, "type": "LoraLoader"},
+        ]
+    }
+
+    with patch.dict(sys.modules, {"folder_paths": _folder_paths()}):
+        response = await handlers[("POST", "/model_resolver/loaded")](
+            _request({"workflow": workflow})
+        )
+
+    body = json.loads(response.text)
+    assert response.status == 200
+    assert body["total"] == 2
+    by_category = {m["category"]: m for m in body["loaded_models"]}
+    assert by_category["checkpoints"]["resolved_path"] == str(ckpt_path)
+    assert by_category["checkpoints"]["download_url"] == "https://civitai.com/api/download/models/1001"
+    assert by_category["checkpoints"]["sha256"] == "a" * 64
+    assert by_category["loras"]["resolved_path"] == str(lora_path)
+    assert (
+        by_category["loras"]["download_url"]
+        == "https://huggingface.co/org/lora/resolve/main/shared_model.safetensors"
+    )
+    assert by_category["loras"]["sha256"] == "b" * 64
+

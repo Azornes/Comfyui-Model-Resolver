@@ -27,6 +27,7 @@ export const resolveDownloadMethods = {
                 ));
             if (!match?.model) continue;
             if (this.getLocalMatchBadFolderWarning?.(missing, match)) continue;
+            if (this.getLocalMatchBadTypeWarning?.(missing, match)) continue;
 
             const selection = this.buildResolutionSelection(missing, match.model);
             const key = this.getResolutionQueueKey(selection);
@@ -373,7 +374,11 @@ export const resolveDownloadMethods = {
         const toDownload = [];
         for (const missing of targets) {
             const exactMatch = this.getBestLocalMatch(missing, 100, { excludeMismatch: true });
-            if (exactMatch && !this.getLocalMatchBadFolderWarning?.(missing, exactMatch)) continue;
+            if (
+                exactMatch
+                && !this.getLocalMatchBadFolderWarning?.(missing, exactMatch)
+                && !this.getLocalMatchBadTypeWarning?.(missing, exactMatch)
+            ) continue;
             const source = this.getBestDownloadSourceForMissing(missing);
             if (!source?.url) continue;
             missing.download_source = source;
@@ -404,6 +409,7 @@ export const resolveDownloadMethods = {
             const match = this.getBestLocalMatch(missing, 100, { excludeMismatch: true });
             if (!match?.model) continue;
             if (this.getLocalMatchBadFolderWarning?.(missing, match)) continue;
+            if (this.getLocalMatchBadTypeWarning?.(missing, match)) continue;
             this.queueResolution(missing, match.model);
             queued += 1;
         }

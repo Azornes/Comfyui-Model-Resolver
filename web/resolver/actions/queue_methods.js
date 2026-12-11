@@ -986,7 +986,7 @@ export const queueMethods = {
                     }
                 }
 
-                if (this.isWorkflowTabElementActive(element)) score += 5;
+                if (score > 0 && this.isWorkflowTabElementActive(element)) score += 5;
 
                 if (score > (bestMatch?.score || 0)) {
                     bestMatch = { element, score };

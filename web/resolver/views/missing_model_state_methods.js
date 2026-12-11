@@ -22,7 +22,11 @@ export const missingModelStateMethods = {
         return missingModels.reduce((stats, missing) => {
             const best = this.getBestLocalMatch(missing, 70);
             const isMismatch = best && Boolean(best.category_mismatch || best.extra?.category_mismatch);
-            if (best?.confidence === 100 && !isMismatch) {
+            const hasWarning = best && Boolean(
+                this.getLocalMatchBadFolderWarning?.(missing, best)
+                || this.getLocalMatchBadTypeWarning?.(missing, best)
+            );
+            if (best?.confidence === 100 && !isMismatch && !hasWarning) {
                 stats.exact += 1;
             } else if (best) {
                 stats.partial += 1;

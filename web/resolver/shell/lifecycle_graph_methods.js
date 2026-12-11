@@ -73,6 +73,8 @@ export const lifecycleGraphMethods = {
                 });
             } else if (this.activeTab === 'loaded') {
                 await this.switchTab('loaded', { force: true, animate: false, workflow });
+            } else if (this.activeTab === 'export') {
+                await this.switchTab('export', { force: true, animate: false, workflow });
             } else if (this.activeTab === 'metadata') {
                 await this.switchTab('metadata', { force: true, animate: false });
             } else {

@@ -167,3 +167,53 @@ test('progress download controls support pending buttons and fallback download i
     ['workflow', 'test-model'],
   ]);
 });
+
+test('findWorkflowTabForDownload ignores unrelated active tabs when the target workflow tab is closed', () => {
+  const window = new Window();
+  const prevDocument = globalThis.document;
+  globalThis.document = window.document;
+  try {
+    const activeUnrelatedTab = window.document.createElement('button');
+    activeUnrelatedTab.className = 'workflow-tab active';
+    activeUnrelatedTab.setAttribute('role', 'tab');
+    activeUnrelatedTab.setAttribute('aria-selected', 'true');
+    activeUnrelatedTab.textContent = 'Workflow Beta';
+    window.document.body.appendChild(activeUnrelatedTab);
+
+    const findWorkflowTabForDownload = eval(`(${extractMethod(queueMethodsSource, 'findWorkflowTabForDownload')})`);
+    const dialog = {
+      getDownloadWorkflowRuntimeContext: context => context,
+      getWorkflowContextRouteKey: () => '',
+      getWorkflowLabelFromRouteKey: () => '',
+      getWorkflowContextLabel: context => context.workflow_label || '',
+      cleanWorkflowLabel: value => String(value || '').trim(),
+      getWorkflowTabSearchSelectors: () => ['[role="tab"]'],
+      getWorkflowTabElementIdentity: element => ({
+        workflowLabel: element.textContent || '',
+        workflowTabId: element.id || '',
+        workflowTabName: element.textContent || '',
+        workflowTabAriaControls: '',
+        workflowTabText: element.textContent || '',
+        workflowTabTitle: '',
+        workflowTabAriaLabel: '',
+      }),
+      isLikelyWorkflowTabElement: () => true,
+      getWorkflowTabComparisonValues: identity => [identity.workflowLabel, identity.workflowTabText].filter(Boolean),
+      isWorkflowTabElementActive: element => element.getAttribute('aria-selected') === 'true',
+    };
+
+    const closedMatch = findWorkflowTabForDownload.call(dialog, {
+      workflow_label: 'Workflow Alpha',
+      workflow_tab_text: 'Workflow Alpha',
+    });
+    assert.equal(closedMatch, null);
+
+    const openMatch = findWorkflowTabForDownload.call(dialog, {
+      workflow_label: 'Workflow Beta',
+      workflow_tab_text: 'Workflow Beta',
+    });
+    assert.equal(openMatch, activeUnrelatedTab);
+  } finally {
+    globalThis.document = prevDocument;
+  }
+});

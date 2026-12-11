@@ -345,7 +345,8 @@ def analyze_workflow_models(
             # For top-level subgraph instance nodes, subgraph_path is None
             # This distinguishes them from nodes within subgraph definitions
             if subgraph_id:
-                for index, ref in enumerate(model_refs):
+                filtered_model_refs = []
+                for ref in model_refs:
                     context = promoted_widget_contexts.get(
                         "instance_widgets", {}
                     ).get((str(node.get("id")), ref.widget_index))
@@ -353,13 +354,15 @@ def analyze_workflow_models(
                         promoted_instance_slots.add(
                             (str(node.get("id")), ref.widget_index)
                         )
-                        model_refs[index] = (
-                            subgraph_utils._apply_instance_promoted_widget_context(
-                                ref,
-                                context,
-                                available_models,
-                            )
+                        if context.get("input_connected"):
+                            continue
+                        ref = subgraph_utils._apply_instance_promoted_widget_context(
+                            ref,
+                            context,
+                            available_models,
                         )
+                    filtered_model_refs.append(ref)
+                model_refs = filtered_model_refs
             for index, ref in enumerate(model_refs):
                 model_refs[index] = ref.with_updates(
                     subgraph_id=subgraph_id,

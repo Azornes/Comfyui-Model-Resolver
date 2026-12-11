@@ -238,6 +238,7 @@ export const queueStorageMethods = {
         const filePath = entry.path || '';
         const directory = entry.directory || '';
         const targetPath = filePath || directory;
+        const sourceUrl = String(entry.sourceUrl || entry.source_url || '').trim();
         const context = {
             context_scope: 'download_history',
             open_folder_label: targetPath ? 'Open Download Folder' : '',
@@ -248,6 +249,8 @@ export const queueStorageMethods = {
             folder_path: directory || targetPath,
             download_directory: directory,
             download_path: filePath,
+            source_url: sourceUrl,
+            sourceUrl,
             category: entry.category || '',
             workflow_id: entry.workflowId || entry.workflow_id || (this.isLikelyWorkflowId?.(entry.workflowLabel) ? entry.workflowLabel : ''),
             workflow_label: entry.workflowLabel || '',
@@ -262,7 +265,7 @@ export const queueStorageMethods = {
             widget_index: entry.widgetIndex ?? ''
         };
 
-        return (targetPath || this.canSwitchToDownloadWorkflow?.(context)) ? context : null;
+        return (targetPath || sourceUrl || this.canSwitchToDownloadWorkflow?.(context)) ? context : null;
     },
 
     clearDownloadHistory() {

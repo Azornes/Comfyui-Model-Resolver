@@ -330,6 +330,110 @@ class SidecarAndWorkflowLinkSyncTests(unittest.TestCase):
         )
         self.assertEqual(added["directory"], "checkpoints")
 
+    def test_sync_workflow_node_model_links_prefers_replacement_sidecar_over_stale_workflow_url(self):
+        import json
+        from core.contracts import Resolution
+        from core.workflow_updater import sync_workflow_node_model_links
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with_sidecar_path = os.path.join(tmp, "replacement_with_sidecar.safetensors")
+            with open(with_sidecar_path, "wb") as f:
+                f.write(b"abc")
+            with open(os.path.join(tmp, "replacement_with_sidecar.metadata.json"), "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "source": "civitai",
+                        "download_url": "https://civitai.com/api/download/models/999?token=SECRET&type=Model",
+                    },
+                    f,
+                )
+
+            no_sidecar_path = os.path.join(tmp, "replacement_no_sidecar.safetensors")
+            with open(no_sidecar_path, "wb") as f:
+                f.write(b"def")
+
+            workflow = {
+                "nodes": [
+                    {
+                        "id": 1,
+                        "type": "LoraLoader",
+                        "widgets_values": ["replacement_with_sidecar.safetensors", 1.0, 1.0],
+                        "properties": {
+                            "models": [
+                                {
+                                    "name": "stale_old_a.safetensors",
+                                    "url": "https://example.com/stale-a",
+                                    "directory": "loras",
+                                }
+                            ]
+                        },
+                    },
+                    {
+                        "id": 2,
+                        "type": "LoraLoader",
+                        "widgets_values": ["replacement_no_sidecar.safetensors", 1.0, 1.0],
+                        "properties": {
+                            "models": [
+                                {
+                                    "name": "stale_old_b.safetensors",
+                                    "url": "https://example.com/stale-b",
+                                    "directory": "loras",
+                                }
+                            ]
+                        },
+                    },
+                ]
+            }
+
+            resolutions = [
+                Resolution.from_mapping(
+                    {
+                        "node_id": 1,
+                        "widget_index": 0,
+                        "original_path": "stale_old_a.safetensors",
+                        "workflow_url": "https://example.com/stale-a",
+                        "resolved_path": with_sidecar_path,
+                        "category": "loras",
+                        "resolved_model": {
+                            "path": with_sidecar_path,
+                            "filename": "replacement_with_sidecar.safetensors",
+                            "relative_path": "replacement_with_sidecar.safetensors",
+                            "category": "loras",
+                            "base_directory": tmp,
+                        },
+                    }
+                ),
+                Resolution.from_mapping(
+                    {
+                        "node_id": 2,
+                        "widget_index": 0,
+                        "original_path": "stale_old_b.safetensors",
+                        "workflow_url": "https://example.com/stale-b",
+                        "resolved_path": no_sidecar_path,
+                        "category": "loras",
+                        "resolved_model": {
+                            "path": no_sidecar_path,
+                            "filename": "replacement_no_sidecar.safetensors",
+                            "relative_path": "replacement_no_sidecar.safetensors",
+                            "category": "loras",
+                            "base_directory": tmp,
+                        },
+                    }
+                ),
+            ]
+
+            sync_workflow_node_model_links(workflow, resolutions)
+
+        node1_models = workflow["nodes"][0]["properties"]["models"]
+        self.assertEqual(len(node1_models), 1)
+        self.assertEqual(node1_models[0]["name"], "replacement_with_sidecar.safetensors")
+        self.assertEqual(
+            node1_models[0]["url"],
+            "https://civitai.com/api/download/models/999?type=Model",
+        )
+        # Node 2 had no sidecar URL and a different filename -> stale_old_b removed, stale URL NOT copied!
+        self.assertNotIn("models", workflow["nodes"][1]["properties"])
+
 
 if __name__ == "__main__":
     unittest.main()

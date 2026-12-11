@@ -14,6 +14,7 @@ from ..resolver import (
     get_local_model_sidecar_info,
     get_workflow_hash_info_for_ref,
     get_workflow_url_info_for_filename,
+    normalize_workflow_download_url,
 )
 from ..routes.context import RouteContext
 from ..type_utils import normalize_sha256
@@ -119,8 +120,87 @@ class LoadedModelsService:
                 for ref in all_model_refs
             ]
 
-            # Create lookup for full paths by filename (with and without extension)
-            path_by_filename = {}
+            # Create category-scoped and fallback lookups for full paths by filename/relative path
+            from ..type_utils import get_category_folder_keys, normalize_category_token
+
+            path_by_filename: dict[str, str] = {}
+            path_by_category_and_name: dict[tuple[str, str], str] = {}
+
+            def _category_lookup_keys(cat_value: str) -> list[str]:
+                token = normalize_category_token(cat_value)
+                if not token or token == "unknown":
+                    return []
+                keys = list(get_category_folder_keys(cat_value))
+                if token not in keys:
+                    keys.insert(0, token)
+                return keys
+
+            def _index_local_path(cat_value: str, raw_name: str, full_path: str) -> None:
+                if not raw_name or not full_path:
+                    return
+                filename = self.get_filename_from_path(raw_name)
+                normalized_raw = raw_name.replace("\\", "/")
+                filename_no_ext = (
+                    filename.rsplit(".", 1)[0] if "." in filename else ""
+                )
+                candidates = [raw_name]
+                if normalized_raw != raw_name:
+                    candidates.append(normalized_raw)
+                if filename and filename not in candidates:
+                    candidates.append(filename)
+                if filename_no_ext and filename_no_ext not in candidates:
+                    candidates.append(filename_no_ext)
+
+                for cat_key in _category_lookup_keys(cat_value):
+                    for key in candidates:
+                        path_by_category_and_name.setdefault(
+                            (cat_key, key), full_path
+                        )
+
+                path_by_filename.setdefault(raw_name, full_path)
+                if normalized_raw != raw_name:
+                    path_by_filename.setdefault(normalized_raw, full_path)
+                if filename:
+                    path_by_filename.setdefault(filename, full_path)
+                if filename_no_ext:
+                    path_by_filename.setdefault(filename_no_ext, full_path)
+
+            def _resolve_local_path(
+                cat_value: str,
+                *names: str,
+                preferred_full_path: str | None = None,
+            ) -> str | None:
+                if preferred_full_path:
+                    return preferred_full_path
+                lookup_names: list[str] = []
+                for raw in names:
+                    if not raw:
+                        continue
+                    for variant in (
+                        raw,
+                        raw.replace("\\", "/"),
+                        self.get_filename_from_path(raw),
+                    ):
+                        if variant and variant not in lookup_names:
+                            lookup_names.append(variant)
+                    base = self.get_filename_from_path(raw)
+                    if "." in base:
+                        no_ext = base.rsplit(".", 1)[0]
+                        if no_ext and no_ext not in lookup_names:
+                            lookup_names.append(no_ext)
+
+                for cat_key in _category_lookup_keys(cat_value):
+                    for key in lookup_names:
+                        hit = path_by_category_and_name.get((cat_key, key))
+                        if hit:
+                            return hit
+
+                for key in lookup_names:
+                    hit = path_by_filename.get(key)
+                    if hit:
+                        return hit
+                return None
+
             total_local_models = len(available_models)
             update_loaded_progress(
                 "indexing",
@@ -132,15 +212,11 @@ class LoadedModelsService:
             for index, model_info in enumerate(available_models, start=1):
                 rel_path = model_info.relative_path
                 if rel_path:
-                    filename = self.get_filename_from_path(rel_path)
-                    path_by_filename[filename] = model_info.path
-                    # Also add without extension for matching (simple approach)
-                    if "." in filename:
-                        filename_no_ext = filename.rsplit(".", 1)[0]
-                        if filename_no_ext not in path_by_filename:
-                            path_by_filename[filename_no_ext] = model_info.path
-                    # Add the full relative path as key too
-                    path_by_filename[rel_path] = model_info.path
+                    _index_local_path(
+                        getattr(model_info, "category", "") or "",
+                        rel_path,
+                        model_info.path,
+                    )
 
                 if (
                     total_local_models
@@ -188,18 +264,10 @@ class LoadedModelsService:
                             full_path = folder_paths.get_full_path(
                                 category_name, filename
                             )
-                            if (
-                                full_path
-                                and full_path not in path_by_filename.values()
-                            ):
-                                path_by_filename[filename] = full_path
-                                filename_no_ext = (
-                                    filename.rsplit(".", 1)[0]
-                                    if "." in filename
-                                    else filename
+                            if full_path:
+                                _index_local_path(
+                                    category_name, filename, full_path
                                 )
-                                if filename_no_ext not in path_by_filename:
-                                    path_by_filename[filename_no_ext] = full_path
                     except Exception:
                         pass
 
@@ -323,13 +391,41 @@ class LoadedModelsService:
                     if category in URN_TYPE_MAP:
                         category = URN_TYPE_MAP[category]
 
-                resolved_path = (
-                    path_by_filename.get(model_name)
-                    or path_by_filename.get(original_path)
-                    or ref.extra_value("full_path")
+                resolved_path = _resolve_local_path(
+                    category,
+                    original_path,
+                    model_name,
+                    preferred_full_path=ref.extra_value("full_path"),
                 )
+                node_url_info = {}
+                for node in nodes:
+                    if not node_matches_ref(node, ref):
+                        continue
+                    props = node.get("properties")
+                    if not isinstance(props, dict):
+                        continue
+                    models_prop = props.get("models")
+                    if not isinstance(models_prop, list):
+                        continue
+                    for m_info in models_prop:
+                        if not isinstance(m_info, dict):
+                            continue
+                        m_name = str(m_info.get("name") or "")
+                        m_url = str(m_info.get("url") or "").strip()
+                        if m_url and m_name in {
+                            original_path,
+                            model_name,
+                            self.get_filename_from_path(original_path),
+                        }:
+                            normalized_url = normalize_workflow_download_url(m_url)
+                            if normalized_url:
+                                node_url_info = {"url": normalized_url}
+                                break
+                    if node_url_info:
+                        break
                 url_info = (
-                    get_workflow_url_info_for_filename(workflow_urls, model_name)
+                    node_url_info
+                    or get_workflow_url_info_for_filename(workflow_urls, model_name)
                     or get_workflow_url_info_for_filename(
                         workflow_urls,
                         self.get_filename_from_path(original_path),
@@ -467,14 +563,16 @@ class LoadedModelsService:
                                 None,
                             )
                             if not existing:
-                                resolved_path = (
-                                    path_by_filename.get(name)
-                                    or path_by_filename.get(model_filename)
+                                embedded_category = directory or "checkpoints"
+                                resolved_path = _resolve_local_path(
+                                    embedded_category,
+                                    name,
+                                    model_filename,
                                 )
                                 loaded_models.append(
                                     {
                                         "name": model_filename,
-                                        "category": directory or "checkpoints",
+                                        "category": embedded_category,
                                         "node_id": node.get("id"),
                                         "widget_index": None,
                                         "node_type": node_type,

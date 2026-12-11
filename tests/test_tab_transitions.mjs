@@ -169,8 +169,8 @@ test('close cancels running animations on contentElement', () => {
     assert.equal(ctx.backdrop.style.display, 'none');
 });
 
-test('showContent restores loaded/metadata/options tabs without animation', async () => {
-    for (const targetTab of ['loaded', 'metadata', 'options']) {
+test('showContent restores loaded/export/metadata/options tabs without animation', async () => {
+    for (const targetTab of ['loaded', 'export', 'metadata', 'options']) {
         const switchCalls = [];
         const ctx = {
             backdrop: { style: {} },

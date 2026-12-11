@@ -154,3 +154,22 @@ test('category mismatch handling in getBestLocalMatch and summary stats', () => 
   assert.equal(stats.partial, 1);
   assert.equal(stats.none, 0);
 });
+
+test('Bad type and Bad folder warnings count as partial instead of exact in summary stats', () => {
+  const dialog = {
+    ...createDialog(),
+    getLocalMatchBadTypeWarning: (missing) => (missing.badType ? { tooltip: 'Bad type' } : null),
+    getLocalMatchBadFolderWarning: (missing) => (missing.badFolder ? { tooltip: 'Bad folder' } : null),
+  };
+  const missingModels = [
+    { badType: false, badFolder: false, matches: [{ confidence: 100 }] },
+    { badType: true, badFolder: false, matches: [{ confidence: 100 }] },
+    { badType: false, badFolder: true, matches: [{ confidence: 100 }] },
+  ];
+  assert.deepEqual(dialog.getMissingModelSummaryStats(missingModels), {
+    exact: 1,
+    partial: 2,
+    none: 0,
+  });
+});
+
