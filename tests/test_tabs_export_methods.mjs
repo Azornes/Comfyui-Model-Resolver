@@ -537,3 +537,20 @@ test('loadExportTab merges duplicate files sharing full_path and offers selectab
     content.querySelectorAll('[data-export-alt-remove="0"]')[0].click();
     assert.equal(content.querySelector('[data-export-alts="0"]')?.style.display, 'none');
 });
+
+test('collectExportModels omits alternative_urls when user clears the URL input', () => {
+    const entry = { category: 'loras', original_path: 'SDXL/cleared_lora.safetensors' };
+    const ctx = {
+        ...tabsExportMethods,
+        exportLinks: {
+            'loras|SDXL/cleared_lora.safetensors': {
+                url: '',
+                alternatives: [{ url: 'https://example.com/old-url', source: 'workflow', url_source: 'workflow' }],
+            },
+        },
+    };
+    const collected = ctx.collectExportModels([entry], () => ({ value: '' }));
+    assert.equal(collected[0].url, '');
+    assert.deepEqual(collected[0].alternative_urls, []);
+});
+

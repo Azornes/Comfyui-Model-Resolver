@@ -51,6 +51,9 @@ test('custom node registry exposes normalized H3 Image LoRA Stack entries', () =
           { enabled: true, name: 'H3/style.safetensors', strength: 0.8 },
           { enabled: false, name: 'H3/off.safetensors', strength: 1.0 },
           { enabled: true, name: 'H3/zero.safetensors', strength: 0 },
+          { enabled: true, name: 'None', strength: 1.0 },
+          { enabled: 0, name: 'H3/num_off.safetensors', strength: 0.9 },
+          { enabled: 'false', name: 'H3/str_off.safetensors', strength: 0.7 },
         ]),
       },
       { name: 'h3_lora_rows', value: null },
@@ -67,6 +70,8 @@ test('custom node registry exposes normalized H3 Image LoRA Stack entries', () =
     { identity: 'H3/style.safetensors', active: true, strength: 0.8 },
     { identity: 'H3/off.safetensors', active: false, strength: 1.0 },
     { identity: 'H3/zero.safetensors', active: false, strength: 0 },
+    { identity: 'H3/num_off.safetensors', active: false, strength: 0.9 },
+    { identity: 'H3/str_off.safetensors', active: false, strength: 0.7 },
   ]);
 });
 

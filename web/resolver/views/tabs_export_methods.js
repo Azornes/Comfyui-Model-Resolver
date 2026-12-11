@@ -288,12 +288,14 @@ export const tabsExportMethods = {
             const url = (inputOf(index)?.value || '').trim();
             const link = this.exportLinks?.[keyOf(entry)];
             const alternatives = Array.isArray(link?.alternatives) ? link.alternatives : [];
-            const alternative_urls = alternatives
-                .filter((alt) => alt?.url && alt.url !== url)
-                .map((alt) => ({
-                    url: alt.url,
-                    label: this.describeExportSource(alt) || this.formatExportUrlHostHint(alt.url)
-                }));
+            const alternative_urls = url
+                ? alternatives
+                    .filter((alt) => alt?.url && alt.url !== url)
+                    .map((alt) => ({
+                        url: alt.url,
+                        label: this.describeExportSource(alt) || this.formatExportUrlHostHint(alt.url)
+                    }))
+                : [];
             return {
                 entry,
                 name: entry.original_path,
