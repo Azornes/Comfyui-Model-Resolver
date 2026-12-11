@@ -129,6 +129,21 @@ class H3LoraStackTests(unittest.TestCase):
         self.assertFalse(has_potential_reference({"widgets_values": ["[]"]}))
         self.assertFalse(has_potential_reference({"widgets_values": ["not-json"]}))
 
+    def test_malformed_json_does_not_leak_into_generic_analysis(self):
+        workflow = {
+            "nodes": [
+                {
+                    "id": 31,
+                    "type": "H3VideoLoraStackForImage",
+                    "inputs": [{"name": "model", "type": "MODEL", "link": 1}],
+                    "outputs": [{"name": "MODEL", "type": "MODEL", "links": [2]}],
+                    "widgets_values": ["{not-valid-json-payload"],
+                }
+            ]
+        }
+        refs = analyze_workflow_models(workflow, available_models=[])
+        self.assertEqual([], refs)
+
     def test_update_model_path_end_to_end(self):
         rows = [
             {"enabled": True, "name": "MissingDir\\h3_motion.safetensors", "strength": 0.9},

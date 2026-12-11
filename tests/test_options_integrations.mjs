@@ -135,6 +135,21 @@ test('Options Integrations section renders adapter cards with GitHub links, supp
     assert.equal(items[1].hidden, true);
     assert.equal(filterInstalledBtn.getAttribute('aria-pressed'), 'true');
 
+    // Regression guard: opening Request node support must not bind duplicate click
+    // listeners onto Installed only / Expand all buttons (which caused double-toggles).
+    const requestToggleBtn = contentElement.querySelector('#mr-options-request-node-toggle');
+    requestToggleBtn.click();
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    filterInstalledBtn.click();
+    assert.equal(filterInstalledBtn.getAttribute('aria-pressed'), 'false');
+    assert.equal(items[1].hidden, false);
+
+    expandAllBtn.click();
+    assert.equal(expandAllBtn.textContent, 'Collapse all');
+    assert.equal(items[0].querySelector('.mr-options-integration-body').hidden, false);
+    assert.equal(items[1].querySelector('.mr-options-integration-body').hidden, false);
+
     const cssText = fs.readFileSync(
       path.resolve('web/css/resolver-main.css'),
       'utf8'

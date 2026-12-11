@@ -3621,34 +3621,7 @@ export const optionsMethods = {
         const openRequestNodePanel = (open = true) => {
             if (!requestNodePanel) return;
             requestNodePanel.hidden = !open;
-            if (integrationsFilterInstalledBtn) {
-            integrationsFilterInstalledBtn.addEventListener('click', () => {
-                integrationsInstalledOnly = !integrationsInstalledOnly;
-                applyIntegrationsFilter();
-            });
-        }
-
-        if (integrationsExpandAllBtn) {
-            integrationsExpandAllBtn.addEventListener('click', () => {
-                if (!integrationsListEl) return;
-                const visibleItems = Array.from(
-                    integrationsListEl.querySelectorAll('.mr-options-integration-item')
-                ).filter(el => !el.hidden);
-                const shouldExpand = visibleItems.some((el) => {
-                    const body = el.querySelector('.mr-options-integration-body');
-                    return body ? body.hidden : false;
-                });
-                visibleItems.forEach((item) => {
-                    const toggleBtn = item.querySelector('.mr-options-integration-toggle');
-                    const bodyEl = item.querySelector('.mr-options-integration-body');
-                    if (bodyEl) bodyEl.hidden = !shouldExpand;
-                    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', shouldExpand ? 'true' : 'false');
-                });
-                syncIntegrationsToolbar();
-            });
-        }
-
-        if (requestNodeToggleBtn) {
+            if (requestNodeToggleBtn) {
                 requestNodeToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
                 requestNodeToggleBtn.classList.toggle('is-active', Boolean(open));
             }

@@ -84,11 +84,14 @@ def analyze_references(
     """Extract active, non-zero LoRA references from the JSON stack widget."""
     widgets_values = node.get("widgets_values")
     if not isinstance(widgets_values, list) or not widgets_values:
-        return None
+        return []
 
     rows, _ = _load_rows(widgets_values[LORAS_WIDGET_INDEX])
     if rows is None:
-        return None
+        log.warning(
+            f"H3 Image LoRA Stack node #{node.get('id')} has invalid JSON in loras widget; ignoring."
+        )
+        return []
 
     from ..workflow.references import try_resolve_model_path
 
