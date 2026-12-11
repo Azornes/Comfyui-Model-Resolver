@@ -20,7 +20,7 @@ function getNodeTypeCandidates(node) {
 function normalizeModelEntry(entry) {
     if (!entry || typeof entry !== 'object') return null;
     const identity = String(entry.identity || '').trim();
-    if (!identity) return null;
+    if (!identity || identity.toLowerCase() === 'none') return null;
     const hasStrength = (
         entry.strength !== null
         && entry.strength !== undefined

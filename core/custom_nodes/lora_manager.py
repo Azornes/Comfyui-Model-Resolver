@@ -60,18 +60,20 @@ def analyze_references(
         if not isinstance(lora_item, dict):
             continue
 
-        name = lora_item.get("name", "")
-        if not name:
+        name = str(lora_item.get("name") or "").strip()
+        if not name or name.lower() == "none":
             continue
 
         active = lora_item.get("active", lora_item.get("enabled", True))
         if active is False or str(active).strip().lower() in ("false", "0"):
             continue
+        raw_strength = lora_item.get("strength", 1.0)
         try:
-            if float(lora_item.get("strength", 1.0)) == 0.0:
-                continue
+            strength = float(raw_strength)
         except (TypeError, ValueError):
-            pass
+            strength = 1.0
+        if strength == 0.0:
+            continue
 
         lora_exists = False
         lora_full_path = None
@@ -104,7 +106,7 @@ def analyze_references(
                     ),
                     "original_path": name,
                     "name": name,
-                    "strength": float(lora_item.get("strength", 1.0)),
+                    "strength": strength,
                     "active": to_bool(lora_item.get("active", True), True),
                     "node_title": node_title,
                     "category": "loras",

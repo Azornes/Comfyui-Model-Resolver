@@ -430,12 +430,19 @@ export const workflowUpdateMethods = {
                 graphNode.type === 'Lora Loader (LoraManager)' ||
                 graphNode.type === 'Lora Stacker (LoraManager)';
             if (isLoraManagerNode && widgetIndex === 2 && typeof workflowNode.widgets_values[1] === 'string') {
+                const indexedTextWidget = this.findGraphWidgetForResolution(graphNode, workflowNode, {
+                    widget_index: 1
+                });
                 const namedStringTextWidget = Array.isArray(graphNode.widgets)
                     ? graphNode.widgets.find(w => w?.name === 'text' && typeof w.value === 'string')
                     : null;
-                const textWidget = namedStringTextWidget || this.findGraphWidgetForResolution(graphNode, workflowNode, {
-                    widget_index: 1
-                });
+                const textWidget = (
+                    indexedTextWidget
+                    && indexedTextWidget !== widget
+                    && typeof indexedTextWidget.value === 'string'
+                )
+                    ? indexedTextWidget
+                    : namedStringTextWidget;
                 if (textWidget && textWidget !== widget) {
                     updates.set(`${nodeId}:1`, {
                         graphNode,

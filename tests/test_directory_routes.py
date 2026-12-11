@@ -323,3 +323,43 @@ async def test_subfolders_route_discovers_nested_directories(tmp_path):
         "character/pony",
     ]
     assert all(item["base_directory"] == str(base_directory) for item in items)
+
+
+@pytest.mark.asyncio
+async def test_subfolders_route_excludes_hidden_sidecar_directories(tmp_path):
+    base_directory = Path(tmp_path) / "checkpoints"
+    (base_directory / "SDXL" / ".cmr").mkdir(parents=True)
+    (base_directory / "SDXL" / ".amb").mkdir(parents=True)
+    (base_directory / ".cmr").mkdir(parents=True)
+    (base_directory / "SDXL" / "model.safetensors").touch()
+    (base_directory / "SDXL" / ".cmr" / "model.safetensors.mr-metadata.json").touch()
+
+    folder_paths = MagicMock()
+    folder_paths.folder_names_and_paths = {
+        "checkpoints": ([str(base_directory)], set())
+    }
+    folder_paths.get_folder_paths.side_effect = lambda category: (
+        folder_paths.folder_names_and_paths.get(category, ([], set()))[0]
+    )
+    folder_paths.get_filename_list.return_value = [
+        "SDXL/model.safetensors",
+        "SDXL/.cmr/preview.safetensors",
+    ]
+    folder_paths.get_full_path.side_effect = (
+        lambda _category, relative_path: str(base_directory / relative_path)
+    )
+    values = {
+        "get_category_folder_keys": MagicMock(return_value=["checkpoints"]),
+        "get_comfy_root_path": MagicMock(return_value=str(tmp_path)),
+        "get_default_root_for_category": MagicMock(return_value=None),
+        "get_download_directory": MagicMock(return_value=str(base_directory)),
+    }
+    handlers, _ = _build_routes(**values)
+
+    with patch.dict(sys.modules, {"folder_paths": folder_paths}):
+        response = await handlers[
+            ("GET", "/model_resolver/subfolders/{category}")
+        ](_request())
+
+    items = json.loads(response.text)
+    assert [item["value"] for item in items] == ["SDXL"]

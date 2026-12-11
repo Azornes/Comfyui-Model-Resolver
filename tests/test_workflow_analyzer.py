@@ -1206,6 +1206,35 @@ class WorkflowCustomNodeAdapterTests(unittest.TestCase):
         self.assertEqual(0.65, refs[0].extra_value("strength"))
         self.assertTrue(refs[0].extra_value("active"))
 
+    def test_lora_manager_handles_malformed_strengths_and_none_placeholders(self):
+        workflow = {
+            "nodes": [
+                {
+                    "id": 391,
+                    "type": "Lora Loader (LoraManager)",
+                    "widgets_values": [
+                        {"version": 1, "textWidgetName": "text"},
+                        "<lora:null_strength:1.0>",
+                        [
+                            {"name": "null_strength", "strength": None, "active": True},
+                            {"name": "empty_strength", "strength": "", "active": True},
+                            {"name": "bad_strength", "strength": "invalid", "active": True},
+                            {"name": "None", "strength": 1.0, "active": True},
+                            {"name": "zero_strength", "strength": 0, "active": True},
+                        ],
+                    ],
+                }
+            ]
+        }
+
+        refs = analyze_workflow_models(workflow, available_models=[])
+
+        self.assertEqual(
+            ["null_strength", "empty_strength", "bad_strength"],
+            [ref.original_path for ref in refs],
+        )
+        self.assertTrue(all(ref.extra_value("strength") == 1.0 for ref in refs))
+
 
 class WorkflowMissingReferenceGroupingTests(unittest.TestCase):
     def test_power_lora_duplicate_missing_tracks_all_node_refs(self):

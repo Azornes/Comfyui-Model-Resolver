@@ -3,7 +3,11 @@
 import asyncio
 import os
 
-from ..path_utils import normalize_folder_path_values, normalize_string_values
+from ..path_utils import (
+    HIDDEN_SIDECAR_DIRS,
+    normalize_folder_path_values,
+    normalize_string_values,
+)
 from ..request_utils import read_optional_object_payload
 from ..routes.context import RouteContext
 
@@ -227,8 +231,17 @@ class DirectoryService:
             or ""
         )
 
+        hidden_sidecar_dirs = {
+            str(name).strip().lower() for name in HIDDEN_SIDECAR_DIRS
+        }
+
         def add_subfolder(rel_path, base_dir=""):
-            rel_path = "/".join(self.split_path_segments(rel_path))
+            segments = self.split_path_segments(rel_path)
+            if not segments or any(
+                seg.lower() in hidden_sidecar_dirs for seg in segments
+            ):
+                return
+            rel_path = "/".join(segments)
             if not rel_path or rel_path == ".":
                 return
             base_dir = os.path.abspath(base_dir) if base_dir else ""
@@ -302,6 +315,11 @@ class DirectoryService:
 
         for base_dir in base_dirs:
             for root, dirs, _files in os.walk(base_dir):
+                dirs[:] = [
+                    dirname
+                    for dirname in dirs
+                    if str(dirname or "").strip().lower() not in hidden_sidecar_dirs
+                ]
                 rel_root = os.path.relpath(root, base_dir)
                 for dirname in dirs:
                     rel_path = (
