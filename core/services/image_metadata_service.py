@@ -635,7 +635,7 @@ def _extract_raw_container_metadata(raw: bytes) -> dict[str, Any]:
                 vint_offset = tag_offset + 2
                 if vint_offset + 4 <= len(raw):
                     vint = int.from_bytes(raw[vint_offset : vint_offset + 4], "big")
-                    n_octets = (32 - vint.bit_length()) // 8 + 1 if vint else 1
+                    n_octets = (32 - vint.bit_length()) + 1 if vint else 5
                     if n_octets <= 4:
                         shift = 8 * (4 - n_octets)
                         length = (vint >> shift) & ~(1 << (7 * n_octets))

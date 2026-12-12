@@ -128,10 +128,38 @@ class WorkflowService:
             # (workflow_url, popular, model-list.json) - skip automatic online search
             # Online search is now only triggered on-demand via search button
             if download_available:
+                import os as _os
+
+                def _is_usable_perfect_local_match(missing_item, match_item) -> bool:
+                    if getattr(match_item, "confidence", 0) != 100:
+                        return False
+                    if getattr(match_item, "category_mismatch", False) or bool(
+                        match_item.extra_value("category_mismatch", False)
+                    ):
+                        return False
+                    req_ext = _os.path.splitext(
+                        str(missing_item.reference.original_path or "").strip()
+                    )[1].lower()
+                    matched_model = getattr(match_item, "model", None)
+                    matched_name = (
+                        getattr(match_item, "filename", "")
+                        or (getattr(matched_model, "filename", "") if matched_model else "")
+                        or ""
+                    )
+                    matched_ext = _os.path.splitext(str(matched_name).strip())[1].lower()
+                    if req_ext and matched_ext and (
+                        (req_ext == ".gguf") != (matched_ext == ".gguf")
+                    ):
+                        return False
+                    return True
+
                 for index, missing in enumerate(filtered_missing):
-                    # Check if there's a 100% local match
+                    # Check if there's a usable 100% local match (not bad folder / bad type)
                     matches = missing.matches or ()
-                    has_perfect_match = any(match.confidence == 100 for match in matches)
+                    has_perfect_match = any(
+                        _is_usable_perfect_local_match(missing, match)
+                        for match in matches
+                    )
 
                     if not has_perfect_match:
                         filename = get_filename_from_path(

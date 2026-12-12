@@ -500,3 +500,63 @@ async def test_workflow_resolution_route_skips_model_links_when_disabled():
     assert response.status == 200
     body = json.loads(response.text)
     assert "properties" not in body["workflow"]["nodes"][0]
+
+
+def test_analyze_preserves_workflow_download_source_when_local_match_is_bad_folder_or_bad_type():
+    analysis = _analysis_result(
+        missing_models=[
+            {
+                "node_id": 1,
+                "node_type": "VAELoader",
+                "widget_index": 0,
+                "original_path": "shared_vae.safetensors",
+                "category": "vae",
+                "workflow_url": "https://huggingface.co/org/repo/resolve/main/shared_vae.safetensors",
+                "matches": [
+                    {
+                        "filename": "shared_vae.safetensors",
+                        "confidence": 100.0,
+                        "similarity": 1.0,
+                        "category_mismatch": True,
+                        "model": {"filename": "shared_vae.safetensors", "category": "loras"},
+                    }
+                ],
+            },
+            {
+                "node_id": 2,
+                "node_type": "UnetLoaderGGUF",
+                "widget_index": 0,
+                "original_path": "flux_quant.gguf",
+                "category": "diffusion_models",
+                "workflow_url": "https://huggingface.co/org/repo/resolve/main/flux_quant.gguf",
+                "matches": [
+                    {
+                        "filename": "flux_quant.safetensors",
+                        "confidence": 100.0,
+                        "similarity": 1.0,
+                        "category_mismatch": False,
+                        "model": {"filename": "flux_quant.safetensors", "category": "diffusion_models"},
+                    }
+                ],
+            },
+        ]
+    )
+    handlers, _ = _build_routes(
+        {
+            "download_available": True,
+            "analyze_and_find_matches": MagicMock(return_value=analysis),
+            "fetch_remote_file_size_cached": MagicMock(return_value=4096),
+        }
+    )
+
+    response = asyncio.run(
+        handlers[("POST", "/model_resolver/analyze")](
+            _request({"workflow": {"nodes": []}})
+        )
+    )
+    assert response.status == 200
+    body = json.loads(response.text)
+    by_node = {item["node_id"]: item for item in body["missing_models"]}
+    assert by_node[1]["download_source"]["url"] == "https://huggingface.co/org/repo/resolve/main/shared_vae.safetensors"
+    assert by_node[2]["download_source"]["url"] == "https://huggingface.co/org/repo/resolve/main/flux_quant.gguf"
+

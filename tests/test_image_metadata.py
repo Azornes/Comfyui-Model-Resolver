@@ -654,3 +654,25 @@ def test_civitai_resource_prefers_specific_model_type_over_generic_model():
     )
     assert generic_only is not None
     assert generic_only["category"] == "checkpoints"
+
+
+def test_extract_raw_container_metadata_decodes_multibyte_ebml_vint_comment():
+    from core.services.image_metadata_service import _extract_raw_container_metadata
+
+    payload_text = (
+        "cinematic desert observatory under starlight, volumetric dusk light, "
+        "masterpiece, ultra detailed\n"
+        "Negative prompt: blurry, watermark, lowres\n"
+        'Steps: 28, Sampler: Euler, CFG scale: 6.5, Seed: 424242, '
+        'Civitai resources: [{"type":"checkpoint","modelName":"Juggernaut XL","modelVersionId":357609}]'
+    )
+    payload_bytes = payload_text.encode("utf-8")
+    assert len(payload_bytes) > 127  # Forces 2-byte EBML VINT
+
+    # Encode 2-byte EBML VINT: 0x4000 | length
+    vint_2b = (0x4000 | len(payload_bytes)).to_bytes(2, "big")
+    webm_blob = b"\x1a\x45\xdf\xa3" + b"\x00" * 12 + b"COMMENT" + b"\x44\x87" + vint_2b + payload_bytes + b"\x00" * 8
+
+    extracted = _extract_raw_container_metadata(webm_blob)
+    assert extracted.get("comment") == payload_text
+
