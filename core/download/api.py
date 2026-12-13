@@ -30,9 +30,11 @@ from ..path_utils import (
     calculate_file_sha256,
     check_safetensors_damage,
     get_comfy_root_path,
+    get_configured_model_roots,
     get_filename_from_path,
     get_model_resolver_sidecar_path,
     get_path_identity,
+    is_path_in_configured_model_roots,
     is_path_within,
     read_json_safe,
     write_json_atomic,
@@ -180,9 +182,11 @@ context.extract_response_file_size = extract_response_file_size
 context.format_bytes = format_bytes
 context.calculate_file_sha256 = calculate_file_sha256
 context.get_comfy_root_path = get_comfy_root_path
+context.get_configured_model_roots = get_configured_model_roots
 context.get_filename_from_path = get_filename_from_path
 context.get_model_resolver_sidecar_path = get_model_resolver_sidecar_path
 context.get_path_identity = get_path_identity
+context.is_path_in_configured_model_roots = is_path_in_configured_model_roots
 context.is_path_within = is_path_within
 context.write_json_atomic = write_json_atomic
 context.read_json_safe = read_json_safe

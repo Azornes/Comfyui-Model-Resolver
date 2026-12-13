@@ -1095,7 +1095,10 @@ def inspect_civitai_image(
                     rf"<lora:{re.escape(name_pattern)}(:[0-9\.\-]+(?:,[0-9\.\-]+)?)>",
                     re.IGNORECASE,
                 )
-                prompt = pattern.sub(rf"<lora:{clean_name}\1>", prompt)
+                prompt = pattern.sub(
+                    lambda match, name=clean_name: f"<lora:{name}{match.group(1)}>",
+                    prompt,
+                )
 
     meta["prompt"] = prompt
     param_lines = []

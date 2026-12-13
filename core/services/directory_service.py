@@ -8,7 +8,7 @@ from ..path_utils import (
     normalize_folder_path_values,
     normalize_string_values,
 )
-from ..request_utils import read_optional_object_payload
+from ..request_utils import read_optional_object_payload, read_text_field
 from ..routes.context import RouteContext
 
 
@@ -185,7 +185,14 @@ class DirectoryService:
         from ..custom_nodes import inspect_custom_node
 
         data = await read_optional_object_payload(request)
-        node_type = str(data.get("node_type") or "").strip()
+        try:
+            node_type = read_text_field(
+                data,
+                "node_type",
+                contract_name="Inspect custom node request",
+            )
+        except TypeError as exc:
+            return self.web.json_response({"error": str(exc)}, status=400)
         if not node_type:
             return self.web.json_response({"error": "node_type is required"}, status=400)
         sample_node = data.get("sample_node")

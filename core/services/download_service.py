@@ -392,12 +392,19 @@ class DownloadService:
         download_id = request.match_info.get("download_id") or ""
         path = None
         if request.can_read_body:
+            data = await read_optional_object_payload(request)
             try:
-                data = await request.json()
-                if isinstance(data, dict):
-                    path = data.get("path") or data.get("bad_path")
-            except Exception:
-                pass
+                path = read_first_text_field(
+                    data,
+                    ("path", "bad_path"),
+                    default=None,
+                    contract_name="Delete bad download request",
+                )
+            except TypeError as exc:
+                return self.web.json_response(
+                    {"success": False, "error": str(exc)},
+                    status=400,
+                )
         if not callable(self.delete_badsha_download_fn):
             return self.web.json_response(
                 {"success": False, "error": "delete_badsha_download unavailable"},

@@ -350,24 +350,49 @@ def delete_badsha_download(
             }
         return {"success": False, "error": "No .badsha file path found"}
 
-    normalized = facade.os.path.normpath(target_bad_path)
-    if not normalized.lower().endswith(".badsha"):
+    raw_normalized = facade.os.path.normpath(target_bad_path)
+    normalized = facade.os.path.realpath(facade.os.path.abspath(raw_normalized))
+    if (
+        not raw_normalized.lower().endswith(".badsha")
+        or not normalized.lower().endswith(".badsha")
+    ):
         return {
             "success": False,
             "error": "Only files ending with .badsha can be deleted through this operation",
         }
 
-    check_roots = getattr(facade, "is_path_in_configured_model_roots", None)
-    if callable(check_roots):
-        in_model_roots = check_roots(normalized)
-        if not in_model_roots:
+    from ..path_utils import (
+        get_configured_model_roots as _default_get_configured_model_roots,
+        is_path_in_configured_model_roots as _default_is_path_in_configured_model_roots,
+        is_path_within as _default_is_path_within,
+    )
+
+    check_roots = (
+        getattr(facade, "is_path_in_configured_model_roots", None)
+        or _default_is_path_in_configured_model_roots
+    )
+    get_roots = (
+        getattr(facade, "get_configured_model_roots", None)
+        or _default_get_configured_model_roots
+    )
+    check_within = getattr(facade, "is_path_within", None) or _default_is_path_within
+
+    in_model_roots = bool(check_roots(normalized))
+    if not in_model_roots:
+        configured_roots = get_roots() if callable(get_roots) else []
+        allow_temp_fallback = False
+        if not configured_roots:
             import tempfile
-            temp_dir = facade.os.path.normpath(tempfile.gettempdir()).lower()
-            if not normalized.lower().startswith(temp_dir):
-                return {
-                    "success": False,
-                    "error": "Access denied: file is outside configured model directories",
-                }
+
+            temp_dir = facade.os.path.realpath(
+                facade.os.path.abspath(tempfile.gettempdir())
+            )
+            allow_temp_fallback = bool(check_within(normalized, temp_dir))
+        if not allow_temp_fallback:
+            return {
+                "success": False,
+                "error": "Access denied: file is outside configured model directories",
+            }
 
     removed_files = []
     candidates = [

@@ -655,17 +655,19 @@ class HashService:
         if error_response:
             return error_response
 
-        sha256, sha256_source = self.calculate_sha256_with_progress(normalized_path)
+        sha256, sha256_source = await self.asyncio.to_thread(
+            self.calculate_sha256_with_progress,
+            normalized_path,
+        )
         if not sha256:
             return self.web.json_response(
                 {"error": "could not calculate hash"}, status=500
             )
-        resolved_metadata_path, metadata_updated = (
-            self.write_calculated_hash_metadata(
-                normalized_path,
-                sha256,
-                sha256_source,
-            )
+        resolved_metadata_path, metadata_updated = await self.asyncio.to_thread(
+            self.write_calculated_hash_metadata,
+            normalized_path,
+            sha256,
+            sha256_source,
         )
 
         return self.web.json_response(

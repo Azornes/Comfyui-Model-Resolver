@@ -32,15 +32,14 @@ class PlacementService:
         except TypeError as exc:
             return self.web.json_response({"error": str(exc)}, status=400)
 
-        include_works_anyway = False
         try:
             include_works_anyway = read_first_bool_field(
                 request.query,
                 ("include_works_anyway", "all"),
                 contract_name="Placement check request",
             )
-        except TypeError:
-            pass
+        except TypeError as exc:
+            return self.web.json_response({"error": str(exc)}, status=400)
 
         data = await self.asyncio.to_thread(
             scan_misplaced_models,
