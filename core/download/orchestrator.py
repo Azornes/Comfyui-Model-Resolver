@@ -571,7 +571,10 @@ def download_file(
 
             total_size = facade.extract_response_file_size(response) or 0
             if is_resumed and total_size <= existing_size:
-                content_len = int(response.headers.get("content-length", 0) or 0)
+                try:
+                    content_len = int(str(response.headers.get("content-length", 0) or 0).strip() or 0)
+                except (TypeError, ValueError):
+                    content_len = 0
                 if content_len > 0:
                     total_size = existing_size + content_len
 

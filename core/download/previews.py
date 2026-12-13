@@ -139,7 +139,11 @@ def _first_model_preview_asset(metadata: Dict[str, Any]) -> Tuple[str, str]:
 def _rewrite_civitai_preview_url(url: str, media_type: str) -> str:
     parsed = urlparse(str(url or ""))
     hostname = (parsed.hostname or "").lower()
-    if not (hostname == "civitai.com" or hostname.endswith(".civitai.com")):
+    if not (
+        hostname in {"civitai.com", "civitai.red"}
+        or hostname.endswith(".civitai.com")
+        or hostname.endswith(".civitai.red")
+    ):
         return url
     if "/original=true" not in parsed.path:
         return url
@@ -150,6 +154,15 @@ def _rewrite_civitai_preview_url(url: str, media_type: str) -> str:
         else "/width=450,optimized=true"
     )
     return urlunparse(parsed._replace(path=parsed.path.replace("/original=true", transform, 1)))
+
+
+def _parse_content_length(value: Any) -> int:
+    """Parse an HTTP Content-Length header safely, returning 0 if malformed."""
+    try:
+        parsed = int(str(value or "").strip() or 0)
+    except (TypeError, ValueError):
+        return 0
+    return parsed if parsed > 0 else 0
 
 
 def _collect_limited_chunks(chunks: Any, max_bytes: int) -> bytes:
@@ -199,7 +212,7 @@ def _download_preview_asset(
             stream=True,
         )
         response.raise_for_status()
-        content_length = int(response.headers.get("Content-Length") or 0)
+        content_length = _parse_content_length(response.headers.get("Content-Length"))
         if content_length > max_bytes:
             raise ValueError("Preview media exceeds the download size limit")
 
@@ -277,7 +290,7 @@ def _download_preview_asset_with_system_trust(
         ValidatedRedirectHandler(),
     )
     with opener.open(request, timeout=20) as response:
-        content_length = int(response.headers.get("Content-Length") or 0)
+        content_length = _parse_content_length(response.headers.get("Content-Length"))
         if content_length > max_bytes:
             raise ValueError("Preview media exceeds the download size limit")
 

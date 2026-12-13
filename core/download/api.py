@@ -331,7 +331,7 @@ context.update_download_progress_state = state_store.update_download_progress_st
 context.remove_persisted_download = state_store.remove_persisted_download
 context.clear_completed_persisted_transfers = state_store.clear_completed_persisted_transfers
 context.get_persisted_spec = state_store.get_persisted_spec
-context.restore_persisted_downloads = _bind(state_store.restore_persisted_downloads)
+context.restore_persisted_downloads = state_store.restore_persisted_downloads
 
 
 def _state_dependencies() -> state.DownloadStateDependencies:

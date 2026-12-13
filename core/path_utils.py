@@ -117,7 +117,7 @@ def normalize_absolute_path(path_value: Any, path_module=os.path) -> str:
 
 def normalize_metadata_file_path(path_value: Any) -> str:
     """Normalize metadata paths to portable forward-slash separators."""
-    return str(path_value or "").replace(os.sep, "/")
+    return str(path_value or "").replace("\\", "/").replace(os.sep, "/")
 
 
 def get_path_abs(path_value: Any) -> str:

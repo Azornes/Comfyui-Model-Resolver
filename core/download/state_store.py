@@ -19,6 +19,17 @@ DEFAULT_STATE_FILE = CUSTOM_NODE_ROOT / "state" / "downloads.json"
 _store_lock = threading.Lock()
 
 
+def _coerce_non_negative_int(value: Any) -> int:
+    """Safely coerce a persisted numeric value to a non-negative integer."""
+    if isinstance(value, bool):
+        return 0
+    try:
+        parsed = int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+    return parsed if parsed > 0 else 0
+
+
 def get_state_file_path(custom_path: Optional[str] = None) -> Path:
     """Return the resolved Path for downloads.json, ensuring its parent directory exists."""
     path = Path(custom_path) if custom_path else DEFAULT_STATE_FILE
@@ -127,7 +138,7 @@ def clear_completed_persisted_transfers(
     *,
     state_file: Optional[Path] = None,
 ) -> None:
-    """Remove terminal (completed, cancelled) records from the persistent store."""
+    """Remove terminal (completed, error, cancelled) records from the persistent store."""
     file_path = state_file or get_state_file_path()
     with _store_lock:
         current = read_json_safe(str(file_path), {})
@@ -136,7 +147,8 @@ def clear_completed_persisted_transfers(
         filtered = {
             k: v
             for k, v in current.items()
-            if isinstance(v, dict) and v.get("status") not in {"completed", "cancelled"}
+            if isinstance(v, dict)
+            and v.get("status") not in {"completed", "error", "cancelled"}
         }
         if len(filtered) != len(current):
             try:
@@ -173,13 +185,15 @@ def restore_persisted_downloads(
     for download_id, record in records.items():
         dest_path = str(record.get("path") or "").strip()
         aria2_control_path = f"{dest_path}.aria2" if dest_path else ""
-        total_size = int(record.get("total_size") or 0)
+        python_partial_path = f"{dest_path}.part" if dest_path else ""
+        total_size = _coerce_non_negative_int(record.get("total_size"))
 
         # Check if the file on disk is already complete
         if (
             dest_path
             and os.path.isfile(dest_path)
             and not (aria2_control_path and os.path.isfile(aria2_control_path))
+            and not (python_partial_path and os.path.isfile(python_partial_path))
             and os.path.getsize(dest_path) > 0
             and (total_size == 0 or os.path.getsize(dest_path) >= total_size)
         ):
@@ -188,11 +202,12 @@ def restore_persisted_downloads(
             continue
 
         # Incomplete / interrupted download -> restore to download_progress as paused
-        file_bytes = (
-            os.path.getsize(dest_path)
-            if dest_path and os.path.isfile(dest_path)
-            else int(record.get("downloaded") or 0)
-        )
+        if python_partial_path and os.path.isfile(python_partial_path):
+            file_bytes = os.path.getsize(python_partial_path)
+        elif dest_path and os.path.isfile(dest_path):
+            file_bytes = os.path.getsize(dest_path)
+        else:
+            file_bytes = _coerce_non_negative_int(record.get("downloaded"))
         progress_pct = int((file_bytes / total_size) * 100) if total_size > 0 else 0
 
         with download_lock:

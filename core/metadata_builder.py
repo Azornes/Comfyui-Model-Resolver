@@ -886,12 +886,13 @@ def build_missing_local_metadata(
 
         try:
             file_size = os.path.getsize(model_path)
+            invalid_json_sentinel = object()
             existing_raw = (
-                read_json_safe(existing_metadata_path, {})
+                read_json_safe(existing_metadata_path, invalid_json_sentinel)
                 if existing_metadata_path
                 else {}
             )
-            if not isinstance(existing_raw, dict):
+            if existing_raw is invalid_json_sentinel or not isinstance(existing_raw, dict):
                 existing_raw = {}
                 invalid_metadata += 1
 
