@@ -2,6 +2,7 @@
 
 from ..contracts import SearchResult
 from ..local_hash_matches import collect_local_hash_matches_for_result
+from ..network_utils import request_public_url as default_request_public_url
 from ..request_utils import (
     read_first_text_field,
     read_optional_object_payload,
@@ -37,6 +38,7 @@ class CustomUrlService(ModelServiceDependencies):
         normalize_sha256 = self.normalize_sha256
         parse_civarchive_url = self.parse_civarchive_url
         parse_civitai_url = self.parse_civitai_url
+        request_public_url = self.request_public_url or default_request_public_url
         resolve_civarchive_by_hash = self.resolve_civarchive_by_hash
         resolve_civarchive_model_version = self.resolve_civarchive_model_version
         resolve_civitai_version_custom_result = self.resolve_civitai_version_custom_result
@@ -52,15 +54,38 @@ class CustomUrlService(ModelServiceDependencies):
                 return value
             return None
 
+        def _probe_content_disposition_filename(probe_url):
+            from ..download.validation import (
+                extract_filename_from_content_disposition,
+                is_allowed_model_download_filename,
+            )
 
-
-
-
+            resp = None
+            try:
+                resp, _final_url, _final_headers = request_public_url(
+                    "HEAD",
+                    probe_url,
+                    headers={"User-Agent": "Mozilla/5.0"},
+                    timeout=5,
+                    stream=False,
+                )
+                cd = resp.headers.get("content-disposition")
+                if cd:
+                    cd_filename = extract_filename_from_content_disposition(cd)
+                    if cd_filename and is_allowed_model_download_filename(cd_filename):
+                        return cd_filename
+            except Exception:
+                return ""
+            finally:
+                if resp is not None:
+                    try:
+                        resp.close()
+                    except Exception:
+                        pass
+            return ""
 
         def _build_direct_custom_download_result(url, source, expected_filename=""):
             from urllib.parse import urlparse
-
-            from ..download.validation import extract_filename_from_content_disposition
 
             filename = (
                 get_filename_from_path(expected_filename)
@@ -74,18 +99,9 @@ class CustomUrlService(ModelServiceDependencies):
                     filename = candidate_url_filename
 
             if not filename or not looks_like_model_file(url, filename):
-                try:
-                    import requests
-
-                    headers = {"User-Agent": "Mozilla/5.0"}
-                    resp = requests.head(url, headers=headers, timeout=5, allow_redirects=True)
-                    cd = resp.headers.get("content-disposition")
-                    if cd:
-                        cd_filename = extract_filename_from_content_disposition(cd)
-                        if cd_filename and looks_like_model_file(url, cd_filename):
-                            filename = cd_filename
-                except Exception:
-                    pass
+                probed_filename = _probe_content_disposition_filename(url)
+                if probed_filename:
+                    filename = probed_filename
 
             if not filename:
                 parsed = urlparse(url)
@@ -264,20 +280,13 @@ class CustomUrlService(ModelServiceDependencies):
             if not result and version_id:
                 resolved_filename = expected_filename
                 if not resolved_filename:
-                    try:
-                        import requests
-
-                        from ..download.validation import extract_filename_from_content_disposition
-
-                        probe_url = get_civitai_download_url(version_id, civitai_key or None)
-                        resp = requests.head(probe_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=5, allow_redirects=True)
-                        cd = resp.headers.get("content-disposition")
-                        if cd:
-                            cd_filename = extract_filename_from_content_disposition(cd)
-                            if cd_filename and looks_like_model_file(probe_url, cd_filename):
-                                resolved_filename = cd_filename
-                    except Exception:
-                        pass
+                    probe_url = get_civitai_download_url(version_id, civitai_key or None)
+                    probed_filename = await asyncio.to_thread(
+                        _probe_content_disposition_filename,
+                        probe_url,
+                    )
+                    if probed_filename:
+                        resolved_filename = probed_filename
 
                 result = build_model_result(
                     "civitai",
@@ -347,7 +356,8 @@ class CustomUrlService(ModelServiceDependencies):
                 and "/api/download/" in parsed_direct.path
             ):
                 source = "civarchive"
-                result = _build_direct_custom_download_result(
+                result = await asyncio.to_thread(
+                    _build_direct_custom_download_result,
                     normalized_url,
                     "civarchive",
                     expected_filename,

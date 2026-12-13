@@ -291,6 +291,7 @@ class CustomUrlDependencies:
     normalize_sha256: NormalizeSha256Protocol
     parse_civarchive_url: Optional[ParseProviderUrlProtocol]
     parse_civitai_url: Optional[ParseProviderUrlProtocol]
+    request_public_url: Optional[RequestPublicUrlProtocol]
     resolve_civarchive_by_hash: Optional[ResolveCivarchiveByHashProtocol]
     resolve_civarchive_model_version: Optional[ResolveCivarchiveModelVersionProtocol]
     resolve_civitai_version_custom_result: Optional[ResolveCivitaiVersionProtocol]
@@ -333,6 +334,7 @@ class CustomUrlDependencies:
             normalize_sha256=context.require("normalize_sha256"),
             parse_civarchive_url=context.get("parse_civarchive_url"),
             parse_civitai_url=context.get("parse_civitai_url"),
+            request_public_url=context.get("request_public_url"),
             resolve_civarchive_by_hash=context.get("resolve_civarchive_by_hash"),
             resolve_civarchive_model_version=context.get(
                 "resolve_civarchive_model_version"

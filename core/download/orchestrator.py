@@ -364,7 +364,7 @@ def download_file(
         source_host = urlparse(url).hostname
         source = (
             "HuggingFace"
-            if facade.host_matches_domain(source_host, "huggingface.co")
+            if facade.host_matches_domain(source_host, "huggingface.co", "hf.co")
             else "CivitAI"
             if facade.host_matches_domain(
                 source_host,
@@ -1041,11 +1041,12 @@ def download_file(
         error_msg = facade._sanitize_download_error(exc)
         status_code = getattr(getattr(exc, "response", None), "status_code", None)
         if status_code in [401, 403]:
-            if "huggingface.co" in url:
+            error_host = urlparse(url).hostname
+            if facade.host_matches_domain(error_host, "huggingface.co", "hf.co"):
                 error_msg = format_huggingface_auth_error(
                     url, status_code, exc, headers=headers
                 )
-            elif "civitai.com" in url:
+            elif facade.host_matches_domain(error_host, "civitai.com", "civitai.red"):
                 error_msg = f"Unauthorized (HTTP {status_code}): CivitAI API key may be required."
             else:
                 error_msg = f"Unauthorized (HTTP {status_code}): Authentication required."
