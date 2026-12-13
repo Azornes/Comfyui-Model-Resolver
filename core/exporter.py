@@ -166,14 +166,22 @@ def is_inside_model_dirs(path: str) -> bool:
         import folder_paths
     except ImportError:
         return False
-    if not path or not os.path.isfile(path):
+    if not isinstance(path, str) or not path or "\x00" in path:
         return False
-    real = os.path.normcase(os.path.realpath(path))
+    try:
+        if not os.path.isfile(path):
+            return False
+        real = os.path.normcase(os.path.realpath(path))
+    except (OSError, ValueError):
+        return False
     for category, entry in getattr(folder_paths, "folder_names_and_paths", {}).items():
         if category in ("custom_nodes", "configs"):
             continue
         for base in entry[0]:
-            base_real = os.path.normcase(os.path.realpath(base))
+            try:
+                base_real = os.path.normcase(os.path.realpath(base))
+            except (OSError, ValueError):
+                continue
             if real.startswith(base_real.rstrip(os.sep) + os.sep):
                 return True
     return False

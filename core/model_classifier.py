@@ -15,6 +15,7 @@ from .contracts import ResolvedModel
 from .log_system import create_module_logger
 from .path_utils import (
     HIDDEN_SIDECAR_DIRS,
+    MODEL_RESOLVER_METADATA_SUFFIX,
     PRIMARY_HIDDEN_DIR,
     _get_folder_paths_module,
     ensure_hidden_directory,
@@ -148,6 +149,9 @@ DIFFUSION_STARTS: Tuple[str, ...] = (
     "double_stream_blocks.",
     "down_downscalers.",
 )
+
+# Non-model ComfyUI folder_paths keys that must never be used as move targets
+DISALLOWED_PLACEMENT_CATEGORIES: Set[str] = {"custom_nodes", "configs"}
 
 # Legitimate category pairs that standard ComfyUI loaders can read
 WORKS_ANYWAY: Set[Tuple[str, str]] = {
@@ -500,6 +504,8 @@ def get_target_root_for_category(
         return None
 
     norm_target = normalize_category_for_placement(target_category)
+    if not norm_target or norm_target.lower() in DISALLOWED_PLACEMENT_CATEGORIES:
+        return None
     candidates_to_try = [norm_target]
     if norm_target == "diffusion_models":
         candidates_to_try.append("unet")
@@ -685,23 +691,48 @@ def find_model_sidecars(model_path: str) -> List[Tuple[str, str, bool]]:
         return []
 
     folder, name = os.path.split(model_path)
-    stem, _ = os.path.splitext(name)
+    stem, ext = os.path.splitext(name)
 
     # Check if another model in the same directory shares the same stem
     has_other_model_with_stem = any(
-        os.path.isfile(os.path.join(folder, stem + ext))
-        for ext in MODEL_EXTENSIONS
-        if (stem + ext) != name
+        os.path.isfile(os.path.join(folder, stem + model_ext))
+        for model_ext in MODEL_EXTENSIONS
+        if (stem + model_ext) != name
     )
 
     sidecars: List[Tuple[str, str, bool]] = []
+    seen_candidates: Set[str] = set()
+
+    def _add_sidecar(candidate_path: str, suffix: str, is_hidden: bool) -> None:
+        norm_key = os.path.normcase(os.path.abspath(candidate_path))
+        if norm_key in seen_candidates:
+            return
+        if os.path.isfile(candidate_path):
+            seen_candidates.add(norm_key)
+            sidecars.append((candidate_path, suffix, is_hidden))
+
+    # Full-filename Model Resolver sidecars ({filename}.modelresolver.json) are
+    # uniquely bound to this exact file extension, so migrate them even when
+    # another model shares the stem (e.g., foo.safetensors + foo.ckpt).
+    mr_suffix = f"{ext}{MODEL_RESOLVER_METADATA_SUFFIX}"
+    _add_sidecar(
+        os.path.join(folder, f"{name}{MODEL_RESOLVER_METADATA_SUFFIX}"),
+        mr_suffix,
+        False,
+    )
+    for hidden_dir in HIDDEN_SIDECAR_DIRS:
+        h_dir_path = os.path.join(folder, hidden_dir)
+        if os.path.isdir(h_dir_path):
+            _add_sidecar(
+                os.path.join(h_dir_path, f"{name}{MODEL_RESOLVER_METADATA_SUFFIX}"),
+                mr_suffix,
+                True,
+            )
 
     # Beside sidecars
     if not has_other_model_with_stem:
         for suffix in ALL_SIDECAR_SUFFIXES:
-            candidate = os.path.join(folder, stem + suffix)
-            if os.path.isfile(candidate):
-                sidecars.append((candidate, suffix, False))
+            _add_sidecar(os.path.join(folder, stem + suffix), suffix, False)
 
     # Hidden sidecars in .cmr or .amb
     if not has_other_model_with_stem:
@@ -709,9 +740,7 @@ def find_model_sidecars(model_path: str) -> List[Tuple[str, str, bool]]:
             h_dir_path = os.path.join(folder, hidden_dir)
             if os.path.isdir(h_dir_path):
                 for suffix in ALL_SIDECAR_SUFFIXES:
-                    candidate = os.path.join(h_dir_path, stem + suffix)
-                    if os.path.isfile(candidate):
-                        sidecars.append((candidate, suffix, True))
+                    _add_sidecar(os.path.join(h_dir_path, stem + suffix), suffix, True)
 
     return sidecars
 
@@ -768,6 +797,8 @@ def move_misplaced_model(
         raise FileNotFoundError(f"Model file not found: {source_path}")
 
     norm_target_cat = normalize_category_for_placement(target_category)
+    if not norm_target_cat or norm_target_cat.lower() in DISALLOWED_PLACEMENT_CATEGORIES:
+        raise ValueError(f"Target category is not a valid model directory: {target_category}")
     target_root = get_target_root_for_category(
         norm_target_cat, norm_source, folder_paths_module
     )

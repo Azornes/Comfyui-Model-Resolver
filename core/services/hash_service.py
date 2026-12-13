@@ -114,7 +114,19 @@ class HashService:
                 {"error": "path is required"}, status=400
             )
 
-        normalized_path, is_configured_model_path = self._normalize_model_path(path)
+        if "\x00" in path:
+            return self.web.json_response(
+                {"error": "invalid model path"},
+                status=400,
+            )
+
+        try:
+            normalized_path, is_configured_model_path = self._normalize_model_path(path)
+        except (OSError, TypeError, ValueError):
+            return self.web.json_response(
+                {"error": "invalid model path"},
+                status=400,
+            )
         if not is_configured_model_path:
             return self.web.json_response(
                 {"error": "path is outside configured model directories"},
@@ -452,8 +464,13 @@ class HashService:
         )
         if not file_path:
             return "", "file_path is required"
+        if "\x00" in file_path:
+            return "", "invalid file_path"
 
-        normalized_path, is_configured_model_path = self._normalize_model_path(file_path)
+        try:
+            normalized_path, is_configured_model_path = self._normalize_model_path(file_path)
+        except (OSError, TypeError, ValueError):
+            return "", "invalid file_path"
         if not is_configured_model_path:
             return "", "file is outside configured model directories"
         if (
@@ -473,7 +490,7 @@ class HashService:
         if not error:
             return normalized_path, None
 
-        status = 400 if error == "file_path is required" else (
+        status = 400 if error in ("file_path is required", "invalid file_path") else (
             403
             if error == "file is outside configured model directories"
             else 404

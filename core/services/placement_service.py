@@ -54,6 +54,8 @@ class PlacementService:
         path = request.query.get("path", "").strip()
         if not path:
             return self.web.json_response({"error": "path parameter is required"}, status=400)
+        if "\x00" in path:
+            return self.web.json_response({"error": "invalid path parameter"}, status=400)
 
         from ..path_utils import is_path_in_configured_model_roots
 

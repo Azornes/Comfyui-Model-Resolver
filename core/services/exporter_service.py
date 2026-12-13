@@ -58,7 +58,15 @@ class ExporterService:
         models = data.get("models")
         validation_error = self._validate_models_list(
             models,
-            string_fields=("filename", "name", "category", "existing_url", "sha256"),
+            string_fields=(
+                "filename",
+                "name",
+                "category",
+                "existing_url",
+                "sha256",
+                "full_path",
+                "resolved_path",
+            ),
         )
         if validation_error:
             return self.web.json_response(

@@ -143,9 +143,13 @@ def is_path_within(path_value: Any, root_value: Any) -> bool:
     """Check if a path is located within a root directory."""
     if not path_value or not root_value:
         return False
+    path_str = str(path_value)
+    root_str = str(root_value)
+    if "\x00" in path_str or "\x00" in root_str:
+        return False
     try:
-        path_key = get_path_identity(str(path_value))
-        root_key = get_path_identity(str(root_value))
+        path_key = get_path_identity(path_str)
+        root_key = get_path_identity(root_str)
         return os.path.commonpath([path_key, root_key]) == root_key
     except Exception:
         return False

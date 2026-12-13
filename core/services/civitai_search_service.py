@@ -169,10 +169,28 @@ class CivitAISearchService(ModelServiceDependencies):
             category = path_utils.infer_category_from_path(file_path)
 
         if file_path:
-            file_path = path_utils.normalize_absolute_path(
-                file_path,
-                path_module=_os.path,
-            )
+            if "\x00" in file_path:
+                if resolved_path:
+                    return web.json_response(
+                        {"error": "resolved_path contains an invalid null byte"},
+                        status=400,
+                    )
+                file_path = None
+            else:
+                try:
+                    file_path = path_utils.normalize_absolute_path(
+                        file_path,
+                        path_module=_os.path,
+                    )
+                except (OSError, TypeError, ValueError):
+                    if resolved_path:
+                        return web.json_response(
+                            {"error": "resolved_path is not a valid file path"},
+                            status=400,
+                        )
+                    file_path = None
+
+        if file_path:
             if not is_path_in_configured_model_roots(file_path):
                 if resolved_path:
                     return web.json_response(
