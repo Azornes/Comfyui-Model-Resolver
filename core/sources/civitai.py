@@ -1703,6 +1703,16 @@ def resolve_urn(
     Returns:
         Dict with model name and primary filename, or None
     """
+    if isinstance(model_id, bool) or isinstance(version_id, bool):
+        return None
+    try:
+        model_id = int(str(model_id).strip())
+        version_id = int(str(version_id).strip())
+    except (TypeError, ValueError):
+        return None
+    if model_id <= 0 or version_id <= 0:
+        return None
+
     cache_key = (model_id, version_id)
     if cache_key in _urn_cache:
         return _urn_cache[cache_key]

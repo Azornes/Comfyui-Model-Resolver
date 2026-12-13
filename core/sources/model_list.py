@@ -19,7 +19,7 @@ log = create_module_logger(__name__)
 
 
 from ..catalog_manager import CatalogManager
-from ..path_utils import METADATA_DIR
+from ..path_utils import METADATA_DIR, get_filename_from_path
 
 MODEL_LIST_FILE = os.path.join(METADATA_DIR, "model-list.json")
 MODEL_LIST_META_FILE = os.path.join(METADATA_DIR, "model-list.meta.json")
@@ -342,9 +342,13 @@ def search_model_list(
     if not models:
         return None
 
-    filename_lower = filename.lower()
+    lookup_filename = get_filename_from_path(filename).strip() if filename else ""
+    if not lookup_filename:
+        return None
+
+    filename_lower = lookup_filename.lower()
     filename_base = os.path.splitext(filename_lower)[0]
-    filename_norm = normalize_filename(filename)
+    filename_norm = normalize_filename(lookup_filename)
 
     # 1. Exact match first (always try this)
     for model in models:
@@ -359,6 +363,15 @@ def search_model_list(
     if exact_only:
         return None
 
+    # Guard against dot-only extension queries (e.g. ".safetensors") and single-char stems
+    # before any fuzzy/similarity fallback so extension text never matches real models.
+    has_dot_only_extension = (
+        filename_base.startswith(".")
+        and not os.path.splitext(filename_lower)[1]
+    )
+    if has_dot_only_extension or len(filename_base) < 2 or len(filename_norm) < 2:
+        return None
+
     # 2. Fuzzy substring match - check if filename contains or is contained by model name
     # WMD returns immediately on first substring match - do the same for reliability
     for model in models:
@@ -367,6 +380,8 @@ def search_model_list(
             continue
 
         model_base = os.path.splitext(model_filename.lower())[0]
+        if len(model_base) < 2:
+            continue
 
         # Check substring matches (exactly like WMD does)
         if filename_base in model_base or model_base in filename_base:

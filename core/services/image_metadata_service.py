@@ -271,6 +271,19 @@ def _coerce_number(value: Any) -> Optional[float]:
         return None
 
 
+def _coerce_int_dimension(value: Any) -> int:
+    if isinstance(value, bool) or value is None:
+        return 0
+    if isinstance(value, int):
+        return max(0, value)
+    if isinstance(value, float):
+        return max(0, int(value))
+    try:
+        return max(0, int(str(value).strip()))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _coerce_identifier(value: Any) -> Any:
     if value is None or isinstance(value, bool):
         return None
@@ -1159,8 +1172,8 @@ def inspect_civitai_image(
         "filename": display_name,
         "image": {
             "format": img_format,
-            "width": int(width or 0),
-            "height": int(height or 0),
+            "width": _coerce_int_dimension(width),
+            "height": _coerce_int_dimension(height),
             "mode": "RGB",
         },
         "metadata": metadata_dict,

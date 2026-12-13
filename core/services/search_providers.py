@@ -518,6 +518,10 @@ class SearchProviderRunner:
                 },
             )
             if popular_info:
+                popular_extra = dict(popular_info.extra)
+                catalog_source = popular_extra.pop("source", None)
+                if catalog_source is not None:
+                    popular_extra.setdefault("catalog_source", catalog_source)
                 popular_result = self.owner.build_model_result(
                     "popular",
                     filename=request.filename,
@@ -532,7 +536,7 @@ class SearchProviderRunner:
                     size=popular_info.size,
                     match_type="exact",
                     directory=popular_info.directory,
-                    **dict(popular_info.extra),
+                    **popular_extra,
                 )
                 if (
                     model_list_result
@@ -614,7 +618,15 @@ class SearchProviderRunner:
                         "Resolving CivitAI URN",
                         46,
                     )
-                    model_info = self.owner.resolve_urn(model_id, version_id)
+                    model_info = (
+                        self.owner.resolve_urn(
+                            model_id,
+                            version_id,
+                            api_key=request.civitai_key,
+                        )
+                        if request.civitai_key
+                        else self.owner.resolve_urn(model_id, version_id)
+                    )
                     if model_info:
                         self.owner.search_tracker.update(
                             request.progress_id,

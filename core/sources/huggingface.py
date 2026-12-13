@@ -1216,7 +1216,11 @@ def _search_brave_for_huggingface_candidates(
     if not brave_api_key:
         return []
 
-    query = f'"{filename}" site:huggingface.co'
+    base_filename = get_filename_from_path(filename).strip() or filename.strip()
+    if not base_filename:
+        return []
+
+    query = f'"{base_filename}" site:huggingface.co'
     headers = {
         "Accept": "application/json",
         "Accept-Encoding": "gzip",
@@ -1255,13 +1259,15 @@ def _search_brave_for_huggingface_candidates(
                 branch = parsed.branch
             else:
                 parsed_url = urlparse(candidate_url)
-                if "huggingface.co" not in parsed_url.netloc:
+                if not host_matches_domain(
+                    parsed_url.hostname, "huggingface.co", "hf.co"
+                ):
                     continue
                 path_parts = [part for part in parsed_url.path.split("/") if part]
                 if len(path_parts) < 2:
                     continue
                 repo_id = f"{path_parts[0]}/{path_parts[1]}"
-                file_path = filename
+                file_path = base_filename
                 branch = "main"
 
             key = (repo_id, branch, file_path)
@@ -1311,7 +1317,8 @@ def search_huggingface_for_file(
     global _search_cache
 
     requested_sha256 = normalize_sha256(sha256)
-    if not requested_sha256 and filename and filename.strip().lower() in AMBIGUOUS_HF_MODEL_FILENAMES:
+    base_filename = get_filename_from_path(filename).strip() if filename else ""
+    if not requested_sha256 and base_filename and base_filename.lower() in AMBIGUOUS_HF_MODEL_FILENAMES:
         log.debug(f'Skipping HuggingFace search for ambiguous generic filename: {filename}')
         return None
     brave_key = "brave" if brave_api_key and use_brave_fallback else "nobrave"
@@ -1678,7 +1685,7 @@ def search_huggingface_for_file(
             )
             if (
                 result
-                and result.filename.lower() == filename.lower()
+                and result.filename.lower() == (base_filename or filename).lower()
                 and result_matches_requested_hash(result)
             ):
                 _search_cache[cache_key] = result

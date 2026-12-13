@@ -16,7 +16,7 @@ log = create_module_logger(__name__)
 
 from ..catalog_manager import CatalogManager
 from ..network_utils import request_source_json
-from ..path_utils import METADATA_DIR, read_json_safe
+from ..path_utils import METADATA_DIR, get_filename_from_path, read_json_safe
 from ..type_utils import build_model_result, normalize_alphanumeric_key
 
 POPULAR_MODELS_FILE = os.path.join(METADATA_DIR, "popular-models.json")
@@ -161,45 +161,53 @@ def get_popular_model_url(filename: str) -> Optional[ModelCatalogEntry]:
         Typed catalog entry with URL, type and directory if found
     """
     models = _load_popular_models()
+    if not filename or not isinstance(filename, str):
+        return None
 
-    # Direct lookup
-    if filename in models:
-        try:
-            return ModelCatalogEntry.from_mapping(
-                models[filename],
-                filename=filename,
-            )
-        except (TypeError, ValueError) as exc:
-            log.warning(f"Invalid popular model entry for {filename}: {exc}")
-            return None
+    candidates = [filename]
+    basename = get_filename_from_path(filename).strip()
+    if basename and basename != filename:
+        candidates.append(basename)
 
-    # Try lowercase
-    filename_lower = filename.lower()
-    for name, info in models.items():
-        if name.lower() == filename_lower:
-            try:
-                return ModelCatalogEntry.from_mapping(info, filename=name)
-            except (TypeError, ValueError) as exc:
-                log.warning(f"Invalid popular model entry for {name}: {exc}")
-                return None
-
-    # Try aliases
     aliases = _load_model_aliases()
-    for canonical, alias_list in aliases.items():
-        if (
-            filename in alias_list
-            or filename_lower in [a.lower() for a in alias_list]
-        ) and canonical in models:
+    for candidate in candidates:
+        # Direct lookup
+        if candidate in models:
             try:
                 return ModelCatalogEntry.from_mapping(
-                    models[canonical],
-                    filename=canonical,
-                ).with_extra(canonical_name=canonical)
-            except (TypeError, ValueError) as exc:
-                log.warning(
-                    f"Invalid popular model entry for {canonical}: {exc}"
+                    models[candidate],
+                    filename=candidate,
                 )
+            except (TypeError, ValueError) as exc:
+                log.warning(f"Invalid popular model entry for {candidate}: {exc}")
                 return None
+
+        # Try lowercase
+        candidate_lower = candidate.lower()
+        for name, info in models.items():
+            if name.lower() == candidate_lower:
+                try:
+                    return ModelCatalogEntry.from_mapping(info, filename=name)
+                except (TypeError, ValueError) as exc:
+                    log.warning(f"Invalid popular model entry for {name}: {exc}")
+                    return None
+
+        # Try aliases
+        for canonical, alias_list in aliases.items():
+            if (
+                candidate in alias_list
+                or candidate_lower in [a.lower() for a in alias_list]
+            ) and canonical in models:
+                try:
+                    return ModelCatalogEntry.from_mapping(
+                        models[canonical],
+                        filename=canonical,
+                    ).with_extra(canonical_name=canonical)
+                except (TypeError, ValueError) as exc:
+                    log.warning(
+                        f"Invalid popular model entry for {canonical}: {exc}"
+                    )
+                    return None
 
     return None
 
@@ -229,6 +237,10 @@ def search_popular_models(query: str, limit: int = 10) -> List[SearchResult]:
             except (TypeError, ValueError) as exc:
                 log.warning(f"Invalid popular model entry for {name}: {exc}")
                 continue
+            extra_fields = dict(catalog_entry.extra)
+            catalog_source = extra_fields.pop("source", None)
+            if catalog_source is not None:
+                extra_fields.setdefault("catalog_source", catalog_source)
             results.append(
                 build_model_result(
                     "popular",
@@ -241,7 +253,7 @@ def search_popular_models(query: str, limit: int = 10) -> List[SearchResult]:
                     match_type=catalog_entry.match_type or "similar",
                     confidence=catalog_entry.confidence,
                     directory=catalog_entry.directory,
-                    **dict(catalog_entry.extra),
+                    **extra_fields,
                 )
             )
 
@@ -302,7 +314,7 @@ def generate_aliases(name: str) -> List[str]:
     if "-" in name:
         aliases.add(name.lower().replace("-", ""))
         aliases.add(name.lower().replace("-", " "))
-    if "_":
+    if "_" in name:
         aliases.add(name.lower().replace("_", ""))
         aliases.add(name.lower().replace("_", " "))
 
