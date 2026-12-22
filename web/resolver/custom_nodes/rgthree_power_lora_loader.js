@@ -49,6 +49,7 @@ export const rgthreePowerLoraLoaderAdapter = Object.freeze({
     id: 'rgthree-power-lora-loader',
     nodeTypes: Object.freeze([POWER_LORA_LOADER_NODE_TYPE]),
     category: 'loras',
+    supportsAppend: true,
     isModelWidget: widgetName => POWER_LORA_WIDGET_PATTERN.test(widgetName),
     getModelEntries: getPowerLoraEntries,
     observe: observePowerLoraLoader,

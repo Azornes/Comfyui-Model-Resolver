@@ -49,6 +49,19 @@ export function getCustomNodeModelCategory(nodeType = '') {
     return adapter?.category || '';
 }
 
+export function canCustomNodeAppendCategory(nodeType = '', category = '') {
+    const normalizedNodeType = String(nodeType || '').trim();
+    if (!normalizedNodeType) return false;
+    const adapter = CUSTOM_NODE_MODEL_ADAPTERS.find(
+        candidate => candidate.nodeTypes.includes(normalizedNodeType)
+    );
+    if (!adapter || adapter.supportsAppend !== true) return false;
+    const rawCategory = String(category || '').trim().toLowerCase();
+    if (!rawCategory) return true;
+    const normalizedCategory = rawCategory === 'lora' ? 'loras' : rawCategory;
+    return !adapter.category || adapter.category === normalizedCategory;
+}
+
 export function getCustomNodeOriginalIdentity(model = {}) {
     return (
         model.custom_node_original_identity

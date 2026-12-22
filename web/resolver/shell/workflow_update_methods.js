@@ -420,6 +420,9 @@ export const workflowUpdateMethods = {
 
         for (const resolution of resolutions) {
             if (resolution?.is_top_level === false) return false;
+            // Appending adds a new entry/slot and may change widget count or
+            // companion widgets, so let updateWorkflowInComfyUI reload the graph.
+            if (resolution?.operation === 'add') return false;
 
             const nodeId = String(resolution?.node_id ?? '');
             const widgetIndex = Number(resolution?.widget_index);

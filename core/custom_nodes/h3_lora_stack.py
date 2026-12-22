@@ -238,6 +238,43 @@ def update_model_path(
     return True
 
 
+def append_model(
+    node: Dict[str, Any],
+    widget_index: int,
+    resolved_model: Optional[ResolvedModel],
+    _metadata: CustomNodeMetadata,
+) -> Optional[bool]:
+    """Append a new enabled LoRA row inside the serialized H3 stack widget."""
+    if widget_index != LORAS_WIDGET_INDEX or resolved_model is None:
+        return False
+
+    new_name = _resolve_target_name(resolved_model)
+    if not new_name:
+        return False
+
+    widgets_values = node.get("widgets_values")
+    if not isinstance(widgets_values, list) or not widgets_values:
+        return False
+
+    rows, stored_as_string = _load_rows(widgets_values[LORAS_WIDGET_INDEX])
+    if rows is None:
+        log.warning("H3 Image LoRA Stack loras widget could not be parsed")
+        return False
+
+    rows.append({"enabled": True, "name": new_name, "strength": 1.0})
+    serialized = _dump_rows(rows) if stored_as_string else rows
+    widgets_values[LORAS_WIDGET_INDEX] = serialized
+
+    named_values = node.get("widgets_values_named")
+    if isinstance(named_values, dict) and "loras" in named_values:
+        named_values["loras"] = serialized if stored_as_string else [
+            dict(row) if isinstance(row, dict) else row for row in rows
+        ]
+
+    log.info(f"Appended H3 Image LoRA Stack model: {new_name}")
+    return True
+
+
 def should_skip_existing(reference: ModelReference) -> bool:
     """Existing stack entries do not require matching or relinking."""
     return reference.exists is True
@@ -263,6 +300,7 @@ ADAPTER = CustomNodeModelAdapter(
     analyze_references=analyze_references,
     has_potential_reference=has_potential_reference,
     update_model_path=update_model_path,
+    append_model=append_model,
     should_skip_existing=should_skip_existing,
     adapt_loaded_model=adapt_loaded_model,
     integration_info=CustomNodeIntegrationInfo(

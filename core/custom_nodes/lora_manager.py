@@ -1,10 +1,12 @@
 """Backend adapter for ComfyUI-Lora-Manager loader nodes."""
 
 import os
+from copy import deepcopy
 from typing import Any, Callable, Dict, List, Optional
 
 from ..contracts import CustomNodeMetadata, ModelReference, ResolvedModel
 from ..log_system import create_module_logger
+from ..path_utils import get_filename_from_path
 from ..type_utils import to_bool
 from .base import CustomNodeIntegrationInfo, CustomNodeModelAdapter
 
@@ -137,6 +139,41 @@ def has_potential_reference(node: Dict[str, Any]) -> bool:
     )
 
 
+def _resolve_lora_name(resolved_model: Optional[ResolvedModel]) -> Optional[str]:
+    """Return the extensionless LoRA stem expected by Lora Manager."""
+    if not resolved_model:
+        return None
+    raw_name = resolved_model.filename or get_filename_from_path(
+        resolved_model.relative_path or resolved_model.path or ""
+    )
+    if not raw_name:
+        return None
+    if "." in raw_name:
+        raw_name = raw_name.rsplit(".", 1)[0]
+    raw_name = raw_name.strip()
+    return raw_name or None
+
+
+def _sync_named_values(node: Dict[str, Any]) -> None:
+    """Keep Lora Manager's widgets_values_named mirror aligned with widgets_values."""
+    named_values = node.get("widgets_values_named")
+    widgets_values = node.get("widgets_values")
+    if not isinstance(named_values, dict) or not isinstance(widgets_values, list):
+        return
+    if (
+        len(widgets_values) > TEXT_WIDGET_INDEX
+        and "text" in named_values
+        and isinstance(widgets_values[TEXT_WIDGET_INDEX], str)
+    ):
+        named_values["text"] = widgets_values[TEXT_WIDGET_INDEX]
+    if (
+        len(widgets_values) > LORA_LIST_WIDGET_INDEX
+        and "loras" in named_values
+        and isinstance(widgets_values[LORA_LIST_WIDGET_INDEX], list)
+    ):
+        named_values["loras"] = deepcopy(widgets_values[LORA_LIST_WIDGET_INDEX])
+
+
 def update_model_path(
     node: Dict[str, Any],
     widget_index: int,
@@ -162,11 +199,7 @@ def update_model_path(
         )
         return False
 
-    new_name = None
-    if resolved_model:
-        new_name = resolved_model.filename
-        if new_name and "." in new_name:
-            new_name = new_name.rsplit(".", 1)[0]
+    new_name = _resolve_lora_name(resolved_model)
     if not new_name:
         return False
 
@@ -207,9 +240,84 @@ def update_model_path(
         )
         widgets_values[TEXT_WIDGET_INDEX] = new_text
 
+    _sync_named_values(node)
     log.info(
         f"Updated Lora Manager model: {original_name} -> {new_name}"
     )
+    return True
+
+
+def append_model(
+    node: Dict[str, Any],
+    widget_index: int,
+    resolved_model: Optional[ResolvedModel],
+    metadata: CustomNodeMetadata,
+) -> Optional[bool]:
+    """Append a new LoRA entry without replacing existing list entries."""
+    adapter_id = metadata.adapter_id
+    is_legacy_mapping = metadata.is_legacy_lora_manager
+    if (
+        adapter_id != ADAPTER_ID
+        and not is_legacy_mapping
+        and node.get("type") not in NODE_TYPES
+    ):
+        return None
+
+    if widget_index != LORA_LIST_WIDGET_INDEX:
+        return False
+
+    widgets_values = node.get("widgets_values")
+    if (
+        not isinstance(widgets_values, list)
+        or len(widgets_values) <= LORA_LIST_WIDGET_INDEX
+    ):
+        return False
+
+    lora_list = widgets_values[LORA_LIST_WIDGET_INDEX]
+    if not isinstance(lora_list, list):
+        log.warning(
+            "Lora Manager list widget is not a list: "
+            f"{type(lora_list)}"
+        )
+        return False
+
+    new_name = _resolve_lora_name(resolved_model)
+    if not new_name:
+        return False
+
+    new_name_lower = new_name.lower()
+    for lora_item in lora_list:
+        if not isinstance(lora_item, dict):
+            continue
+        current_name = str(lora_item.get("name", "")).strip()
+        if current_name.lower() == new_name_lower:
+            log.info(
+                f"Skipping append for duplicate Lora Manager entry: {new_name}"
+            )
+            return False
+
+    lora_list.append(
+        {
+            "name": new_name,
+            "strength": 1.0,
+            "clipStrength": 1.0,
+            "active": True,
+            "expanded": False,
+            "locked": False,
+        }
+    )
+
+    if (
+        len(widgets_values) > TEXT_WIDGET_INDEX
+        and isinstance(widgets_values[TEXT_WIDGET_INDEX], str)
+    ):
+        token = f"<lora:{new_name}:1>"
+        widgets_values[TEXT_WIDGET_INDEX] = (
+            f"{widgets_values[TEXT_WIDGET_INDEX]} {token}".strip()
+        )
+
+    _sync_named_values(node)
+    log.info(f"Appended Lora Manager model: {new_name}")
     return True
 
 
@@ -238,6 +346,7 @@ ADAPTER = CustomNodeModelAdapter(
     analyze_references=analyze_references,
     has_potential_reference=has_potential_reference,
     update_model_path=update_model_path,
+    append_model=append_model,
     should_skip_existing=should_skip_existing,
     adapt_loaded_model=adapt_loaded_model,
     integration_info=CustomNodeIntegrationInfo(

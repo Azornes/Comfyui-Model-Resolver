@@ -45,6 +45,7 @@ export const loraManagerAdapter = Object.freeze({
     id: 'lora-manager',
     nodeTypes: LORA_MANAGER_NODE_TYPES,
     category: 'loras',
+    supportsAppend: true,
     isModelWidget: widgetName => LORA_MANAGER_WIDGET_NAMES.has(widgetName),
     getModelEntries: getLoraManagerEntries,
     observe: observeLoraManager,

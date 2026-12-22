@@ -1,7 +1,12 @@
 """Workflow analysis service."""
 
+import json
+
 from ..contracts import MissingModel, Resolution, WorkflowAnalysisResult
-from ..custom_nodes import get_custom_node_resolution_metadata
+from ..custom_nodes import (
+    can_append_custom_node_model,
+    get_custom_node_resolution_metadata,
+)
 from ..request_utils import (
     read_bool_field,
     read_optional_object_payload,
@@ -12,7 +17,7 @@ from ..routes.context import RouteContext
 from ..settings import bool_setting
 from ..settings import load_settings as load_resolver_settings
 from ..workflow.formats import detect_workflow_format, normalize_workflow_payload
-from ..workflow_updater import sync_workflow_node_model_links
+from ..workflow_updater import _find_workflow_node, sync_workflow_node_model_links
 
 
 class WorkflowService:
@@ -339,12 +344,94 @@ class WorkflowService:
                 status=400,
             )
 
+        add_resolutions = [
+            resolution for resolution in resolutions if resolution.operation == "add"
+        ]
+        add_snapshots = {}
+        add_supports_append = {}
+        add_labels = {}
+        for resolution in add_resolutions:
+            node_key = (
+                str(resolution.node_id),
+                resolution.is_top_level is not False,
+                str(resolution.subgraph_id or ""),
+            )
+            if node_key in add_snapshots:
+                continue
+            target_node = _find_workflow_node(workflow_json, resolution)
+            if target_node is None:
+                add_snapshots[node_key] = None
+                add_supports_append[node_key] = False
+                add_labels[node_key] = f"node #{resolution.node_id}"
+            else:
+                add_snapshots[node_key] = json.dumps(
+                    target_node.get("widgets_values"),
+                    sort_keys=True,
+                    default=str,
+                )
+                add_supports_append[node_key] = can_append_custom_node_model(
+                    target_node
+                )
+                node_type = str(target_node.get("type") or "Node")
+                add_labels[node_key] = f"{node_type} #{resolution.node_id}"
+
         # Apply resolutions
         updated_workflow = await self.asyncio.to_thread(
             apply_resolution,
             workflow_json,
             resolutions,
         )
+
+        added_count = 0
+        skipped_count = 0
+        if add_resolutions:
+            seen_add_keys = set()
+            for resolution in add_resolutions:
+                node_key = (
+                    str(resolution.node_id),
+                    resolution.is_top_level is not False,
+                    str(resolution.subgraph_id or ""),
+                )
+                if node_key in seen_add_keys:
+                    continue
+                seen_add_keys.add(node_key)
+                before_snapshot = add_snapshots.get(node_key)
+                target_node = _find_workflow_node(updated_workflow, resolution)
+                if before_snapshot is None or target_node is None:
+                    skipped_count += 1
+                    continue
+                after_snapshot = json.dumps(
+                    target_node.get("widgets_values"),
+                    sort_keys=True,
+                    default=str,
+                )
+                if after_snapshot != before_snapshot:
+                    added_count += 1
+                else:
+                    skipped_count += 1
+
+            if added_count == 0 and len(add_resolutions) == len(resolutions):
+                if all(value is None for value in add_snapshots.values()):
+                    error_message = "Target workflow node was not found."
+                elif not any(add_supports_append.values()):
+                    error_message = (
+                        "Selected node does not support adding multiple models."
+                    )
+                elif len(add_labels) == 1:
+                    only_label = next(iter(add_labels.values()))
+                    error_message = (
+                        f"This model is already listed in {only_label}. "
+                        "Use Apply to replace or update it."
+                    )
+                else:
+                    error_message = (
+                        "No models were added because the model is already "
+                        "listed or the target nodes do not support adding."
+                    )
+                return web.json_response(
+                    {"success": False, "error": error_message},
+                    status=200,
+                )
 
         write_links_override = data.get("write_model_links")
         if isinstance(write_links_override, bool):
@@ -363,9 +450,13 @@ class WorkflowService:
                 resolutions,
             )
 
-        return web.json_response(
-            {"workflow": updated_workflow, "success": True}
-        )
+        response_payload = {"workflow": updated_workflow, "success": True}
+        if add_resolutions:
+            response_payload["added_count"] = added_count
+            response_payload["skipped_count"] = skipped_count
+            response_payload["requires_full_reload"] = True
+
+        return web.json_response(response_payload)
 
     async def local_matches(self, request):
         """Search local model files by filename/path."""

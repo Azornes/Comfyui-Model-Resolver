@@ -2097,6 +2097,20 @@ class CustomNodeMetadata:
         return result
 
 
+def _normalize_resolution_operation(value: Any) -> str:
+    """Normalize a Resolution operation to ``replace`` or ``add``."""
+    if value is None:
+        return "replace"
+    if not isinstance(value, str):
+        raise TypeError("Resolution operation must be a string")
+    token = value.strip().lower()
+    if not token or token == "replace":
+        return "replace"
+    if token in {"add", "append"}:
+        return "add"
+    raise ValueError("Resolution operation must be replace or add")
+
+
 @dataclass(frozen=True, slots=True)
 class Resolution:
     """Validated workflow replacement passed through the typed update flow."""
@@ -2117,6 +2131,7 @@ class Resolution:
         repr=False,
         compare=False,
     )
+    operation: str = "replace"
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -2184,6 +2199,11 @@ class Resolution:
             "custom_node_metadata",
             CustomNodeMetadata.from_mapping(self.custom_node_metadata),
         )
+        object.__setattr__(
+            self,
+            "operation",
+            _normalize_resolution_operation(self.operation),
+        )
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "Resolution":
@@ -2243,6 +2263,7 @@ class Resolution:
             custom_node_metadata=CustomNodeMetadata.from_mapping(
                 raw.get("custom_node_metadata")
             ),
+            operation=_normalize_resolution_operation(raw.get("operation")),
         )
 
     def with_custom_node_metadata(
@@ -2321,3 +2342,4 @@ class Resolution:
             raise ValueError(
                 "Resolution custom_node_metadata must be typed metadata"
             )
+        _normalize_resolution_operation(self.operation)

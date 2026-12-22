@@ -67,6 +67,12 @@ class CustomNodeModelAdapter:
             Optional[bool],
         ]
     ] = None
+    append_model: Optional[
+        Callable[
+            [Dict[str, Any], int, Optional[ResolvedModel], CustomNodeMetadata],
+            Optional[bool],
+        ]
+    ] = None
     should_skip_existing: Optional[Callable[[ModelReference], bool]] = None
     adapt_loaded_model: Optional[
         Callable[[ModelReference, str, Any], Tuple[str, Any]]
@@ -128,6 +134,7 @@ class CustomNodeModelAdapter:
             "analyze_references",
             "has_potential_reference",
             "update_model_path",
+            "append_model",
             "should_skip_existing",
             "adapt_loaded_model",
         ):

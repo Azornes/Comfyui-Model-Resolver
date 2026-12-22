@@ -5,6 +5,7 @@ import { startSplitterDrag } from "../utils/splitter_drag.js";
 import { syncElementAttributes } from "../utils/dom_patch_utils.js";
 import { bindDownloadActionHandlers } from "../utils/download_action_handlers.js";
 import { safeStorage } from "../utils/html_utils.js";
+import { canCustomNodeAppendCategory } from "../custom_nodes/registry.js";
 const FOOTER_VERSION_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const FOOTER_VERSION_FAILURE_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -1515,8 +1516,16 @@ export const queueMethods = {
         } else {
             this.setContextMenuElement(selectedBar, null);
         }
+        const addBtnId = `selected-add-${domKey}`;
         const applyBtnId = `selected-apply-${domKey}`;
         const removeBtnId = `selected-remove-${domKey}`;
+        const canAdd = Boolean(
+            this.canAddSelectionToWorkflow?.(selection)
+            || this.canAddSelectionToWorkflow?.(missing)
+        );
+        const addButtonHtml = canAdd
+            ? `<button type="button" id="${addBtnId}" class="mr-btn mr-btn-secondary mr-btn-sm mr-selected-add" data-tooltip="Add this selected local match as another model without replacing existing entries.">Add</button>`
+            : '';
 
         selectedBar.innerHTML = `
             <div class="mr-selected-bar-inner"${selectedContextAttrs}>
@@ -1528,12 +1537,20 @@ export const queueMethods = {
                     <code class="mr-selected-code" data-tooltip="${this.escapeHtml(label)}">${this.escapeHtml(label)}</code>
                 </span>
                 <span class="mr-selected-actions">
+                    ${addButtonHtml}
                     <button type="button" id="${applyBtnId}" class="mr-btn mr-btn-primary mr-btn-sm mr-selected-apply" data-tooltip="Apply this selected local match to the workflow.">Apply</button>
                     <button type="button" id="${removeBtnId}" class="mr-btn mr-btn-danger mr-btn-sm mr-selected-remove" data-tooltip="Remove this selection.">Remove</button>
                 </span>
             </div>
         `;
         selectedBar.style.display = 'block';
+
+        const addBtn = selectedBar.querySelector(`#${addBtnId}`);
+        if (addBtn) {
+            addBtn.addEventListener('click', () => {
+                this.applyQueuedByKey(key, addBtn, { operation: 'add' });
+            });
+        }
 
         const applyBtn = selectedBar.querySelector(`#${applyBtnId}`);
         if (applyBtn) {
@@ -1602,6 +1619,18 @@ export const queueMethods = {
 
     getResolutionQueueKey(resolution = {}) {
         return resolution.missing_key || this.getMissingModelKey(resolution);
+    },
+
+    canAddSelectionToWorkflow(item = {}) {
+        if (!item || typeof item !== 'object') return false;
+        const refs = Array.isArray(item.node_refs) && item.node_refs.length
+            ? item.node_refs
+            : (Array.isArray(item.all_node_refs) && item.all_node_refs.length ? item.all_node_refs : [item]);
+        const fallbackCategory = item.category || '';
+        return refs.some(ref => canCustomNodeAppendCategory(
+            ref?.node_type || item.node_type || '',
+            ref?.category || fallbackCategory
+        ));
     },
 
     getResolutionNodeRefs(missing = {}) {
@@ -2192,7 +2221,7 @@ export const queueMethods = {
     /**
      * Apply one queued resolution from the selected bar.
      */
-    async applyQueuedByKey(key, button = null) {
+    async applyQueuedByKey(key, button = null, { operation = 'replace' } = {}) {
         if (button?.disabled) return;
         if (!key || !this.pendingIndex.has(key)) {
             this.showNotification('Selected match is no longer queued.', 'error');
@@ -2206,15 +2235,19 @@ export const queueMethods = {
             return;
         }
 
+        const isAdd = operation === 'add';
         if (button) {
             button.disabled = true;
             button.classList.add('mr-btn-is-disabled');
             button.setAttribute('aria-busy', 'true');
-            button.innerHTML = '<span class="mr-queue-apply-spinner" aria-hidden="true"></span><span>Applying...</span>';
+            button.innerHTML = `<span class="mr-queue-apply-spinner" aria-hidden="true"></span><span>${isAdd ? 'Adding...' : 'Applying...'}</span>`;
         }
 
         try {
-            await this.applyPendingResolutionList([selection], { clearAll: false });
+            await this.applyPendingResolutionList([selection], {
+                clearAll: false,
+                ...(isAdd ? { operation: 'add' } : {})
+            });
         } finally {
             // A successful link removes the selection before the background
             // analysis replaces this card. Keep it busy until that render.
@@ -2222,21 +2255,49 @@ export const queueMethods = {
                 button.disabled = false;
                 button.classList.remove('mr-btn-is-disabled');
                 button.removeAttribute('aria-busy');
-                button.textContent = 'Apply';
+                button.textContent = isAdd ? 'Add' : 'Apply';
             }
         }
     },
 
-    async applyPendingResolutionList(list, { clearAll = false } = {}) {
+    async applyPendingResolutionList(list, { clearAll = false, operation = 'replace' } = {}) {
         if (!list.length) {
             this.showNotification('No selections queued', 'error');
             return null;
         }
 
+        const isAdd = operation === 'add';
         let applyRefreshSuppressionStarted = false;
         try {
             const appliedSelections = this.clonePendingResolutions?.(list) || JSON.parse(JSON.stringify(list));
-            const applyResolutions = this.expandPendingResolutionsForApply(appliedSelections);
+            const expandedResolutions = this.expandPendingResolutionsForApply(appliedSelections);
+            let applyResolutions = expandedResolutions;
+            let unsupportedNodeCount = 0;
+            if (isAdd) {
+                const seenAddNodes = new Set();
+                applyResolutions = [];
+                for (const item of expandedResolutions) {
+                    if (!canCustomNodeAppendCategory(item.node_type, item.category)) {
+                        unsupportedNodeCount += 1;
+                        continue;
+                    }
+                    const nodeKey = [
+                        item.node_id ?? '',
+                        item.is_top_level !== false ? 'T' : 'F',
+                        item.subgraph_id || ''
+                    ].join(':');
+                    if (seenAddNodes.has(nodeKey)) continue;
+                    seenAddNodes.add(nodeKey);
+                    applyResolutions.push({
+                        ...item,
+                        operation: 'add'
+                    });
+                }
+                if (!applyResolutions.length) {
+                    this.showNotification('Selected node does not support adding multiple models.', 'warning');
+                    return null;
+                }
+            }
             if (!applyResolutions.length) {
                 this.showNotification('No valid selections to apply', 'error');
                 return null;
@@ -2255,12 +2316,14 @@ export const queueMethods = {
                     resolutions: applyResolutions,
                     write_model_links: writeModelLinks
                 })
-            }, 'Apply resolutions');
+            }, isAdd ? 'Add model' : 'Apply resolutions');
             if (data.success) {
                 this.beginApplyWorkflowRefreshSuppression?.();
                 applyRefreshSuppressionStarted = true;
                 await this.updateWorkflowInComfyUI(data.workflow, applyResolutions);
-                this.rememberAppliedResolvedSelections(appliedSelections);
+                if (!isAdd) {
+                    this.rememberAppliedResolvedSelections(appliedSelections);
+                }
 
                 const appliedKeys = new Set(appliedSelections.map(selection => this.getResolutionQueueKey(selection)));
                 const remainingSelections = clearAll
@@ -2286,11 +2349,22 @@ export const queueMethods = {
                     this.updateSelectedBarForMissing?.(currentMissing);
                 }
 
-                const selectionCount = appliedSelections.length;
-                const refText = applyResolutions.length > selectionCount
-                    ? ` (${applyResolutions.length} references)`
-                    : '';
-                this.showNotification(`✓ Linked ${selectionCount} selection${selectionCount > 1 ? 's' : ''}${refText}`, 'success');
+                if (isAdd) {
+                    const addedCount = Number.isFinite(Number(data.added_count))
+                        ? Number(data.added_count)
+                        : applyResolutions.length;
+                    const totalSkipped = unsupportedNodeCount + (Number(data.skipped_count) || 0);
+                    const skipText = totalSkipped > 0
+                        ? ` (skipped ${totalSkipped})`
+                        : '';
+                    this.showNotification(`✓ Added to ${addedCount} node${addedCount === 1 ? '' : 's'}${skipText}`, 'success');
+                } else {
+                    const selectionCount = appliedSelections.length;
+                    const refText = applyResolutions.length > selectionCount
+                        ? ` (${applyResolutions.length} references)`
+                        : '';
+                    this.showNotification(`✓ Linked ${selectionCount} selection${selectionCount > 1 ? 's' : ''}${refText}`, 'success');
+                }
                 this.scheduleComfyModelCatalogRefreshAfterApply?.(data.workflow, applyResolutions);
                 const releaseApplyRefreshSuppression = () => {
                     if (!applyRefreshSuppressionStarted) return;
@@ -2306,7 +2380,8 @@ export const queueMethods = {
                 );
                 return data.workflow || null;
             } else {
-                this.showNotification('Failed to apply selections: ' + (data.error || 'Unknown error'), 'error');
+                const prefix = isAdd ? 'Failed to add model: ' : 'Failed to apply selections: ';
+                this.showNotification(prefix + (data.error || 'Unknown error'), 'error');
                 return null;
             }
         } catch (e) {

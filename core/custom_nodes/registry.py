@@ -164,6 +164,30 @@ def update_custom_node_model_path(
     )
 
 
+def can_append_custom_node_model(node_or_type: Any) -> bool:
+    """Return whether the adapter for a node supports appending extra models."""
+    adapter = get_custom_node_model_adapter(node_or_type)
+    return bool(adapter and adapter.append_model)
+
+
+def append_custom_node_model(
+    node: Dict[str, Any],
+    widget_index: int,
+    resolved_model: Optional[ResolvedModel],
+    metadata: CustomNodeMetadata,
+) -> Optional[bool]:
+    """Dispatch appending a model entry, returning None when unsupported."""
+    adapter = get_custom_node_model_adapter(node)
+    if not adapter or not adapter.append_model:
+        return None
+    return adapter.append_model(
+        node,
+        widget_index,
+        resolved_model,
+        metadata,
+    )
+
+
 def should_skip_existing_custom_node_reference(
     reference: ModelReference,
 ) -> bool:

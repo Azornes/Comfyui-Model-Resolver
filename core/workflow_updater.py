@@ -9,7 +9,10 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 from .contracts import Resolution, ResolvedModel
-from .custom_nodes import update_custom_node_model_path
+from .custom_nodes import (
+    append_custom_node_model,
+    update_custom_node_model_path,
+)
 from .log_system import create_module_logger
 from .network_utils import strip_secrets
 
@@ -228,6 +231,24 @@ def update_model_path(workflow: Dict[str, Any], resolution: Resolution) -> bool:
     # Get category from resolved_model if not provided
     if not category and resolved_model_contract:
         category = resolved_model_contract.category
+
+    if resolution.operation == "add":
+        effective_model = resolved_model_contract
+        if effective_model is None and resolved_path:
+            effective_model = ResolvedModel(
+                path=resolved_path if os.path.isabs(resolved_path) else "",
+                filename=get_filename_from_path(resolved_path),
+                relative_path="" if os.path.isabs(resolved_path) else resolved_path,
+                category=category or "",
+                base_directory=base_directory or "",
+            )
+        append_result = append_custom_node_model(
+            node,
+            widget_index,
+            effective_model,
+            metadata,
+        )
+        return bool(append_result)
 
     custom_update_result = update_custom_node_model_path(
         node,
@@ -467,8 +488,8 @@ def sync_workflow_node_model_links(
             else []
         )
 
-        # Remove stale entries replaced by this resolution
-        if old_name and old_name != new_name:
+        # Remove stale entries replaced by this resolution (keep them on append).
+        if resolution.operation != "add" and old_name and old_name != new_name:
             models_list = [
                 item for item in models_list if item.get("name") != old_name
             ]

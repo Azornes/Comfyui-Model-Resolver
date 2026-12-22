@@ -81,6 +81,7 @@ export const h3LoraStackAdapter = Object.freeze({
     id: 'h3-lora-stack',
     nodeTypes: H3_LORA_STACK_NODE_TYPES,
     category: 'loras',
+    supportsAppend: true,
     isModelWidget: widgetName => widgetName === 'loras',
     getModelEntries: getH3LoraStackEntries,
     observe: observeH3LoraStack,

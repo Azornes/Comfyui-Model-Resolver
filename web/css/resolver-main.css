@@ -11803,6 +11803,18 @@ a.mr-image-preview-resource-name:hover {
     color: var(--mr-text);
 }
 
+#model-resolver-modal .mr-missing-detail-pane .model-resolver-selected .mr-selected-add {
+    background: rgba(114, 211, 138, 0.14);
+    border-color: rgba(114, 211, 138, 0.42);
+    color: #d9f8e0;
+}
+
+#model-resolver-modal .mr-missing-detail-pane .model-resolver-selected .mr-selected-add:hover:not(:disabled) {
+    background: rgba(114, 211, 138, 0.24);
+    border-color: rgba(114, 211, 138, 0.62);
+    color: var(--mr-color-white);
+}
+
 #model-resolver-modal .mr-missing-detail-pane .model-resolver-selected .mr-btn-primary {
     background: var(--mr-gradient-blue-primary);
     border-color: rgba(88, 151, 255, 0.46);
