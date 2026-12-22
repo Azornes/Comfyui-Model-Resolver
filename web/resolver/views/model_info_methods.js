@@ -1758,6 +1758,31 @@ export const modelInfoMethods = {
         dialog.dataset.mlInfoBound = 'true';
 
         dialog.addEventListener('click', async (event) => {
+            const copyLinkButton = event.target.closest('.mr-info-copy-link');
+            if (copyLinkButton && dialog.contains(copyLinkButton)) {
+                const url = String(copyLinkButton.dataset.url || '').trim();
+                const copied = await this.copyModelSourceLink(
+                    url
+                        ? { context_scope: 'open_page_button', openUrl: url, url }
+                        : (dialog._infoDialogData || {})
+                );
+                if (copied) {
+                    copyLinkButton.classList.add('is-copied');
+                    copyLinkButton.innerHTML = getSvgIcon('circleCheckBig', 'currentColor', 'mr-info-external-link-icon');
+                    if (copyLinkButton._copyResetTimer) {
+                        clearTimeout(copyLinkButton._copyResetTimer);
+                    }
+                    copyLinkButton._copyResetTimer = setTimeout(() => {
+                        if (copyLinkButton.isConnected) {
+                            copyLinkButton.classList.remove('is-copied');
+                            copyLinkButton.innerHTML = getSvgIcon('copy', 'currentColor', 'mr-info-external-link-icon');
+                        }
+                        copyLinkButton._copyResetTimer = null;
+                    }, 1200);
+                }
+                return;
+            }
+
             const fetchCivitaiButton = event.target.closest('.mr-info-fetch-civitai');
             if (fetchCivitaiButton && dialog.contains(fetchCivitaiButton)) {
                 await this.fetchCivitaiModelInfoForDialog(dialog, fetchCivitaiButton);
@@ -2498,6 +2523,15 @@ export const modelInfoMethods = {
             if (sourceLink?.url) {
                 const sourceLabel = sourceLink.label || this.getInfoMetadataSourceLabel(data);
                 civitaiLinkEl.innerHTML = `
+                    <button
+                        type="button"
+                        class="mr-info-link mr-info-copy-link"
+                        data-url="${this.escapeHtml(sourceLink.url)}"
+                        data-tooltip="Copy ${this.escapeHtml(sourceLabel)} link"
+                        aria-label="Copy ${this.escapeHtml(sourceLabel)} link"
+                    >
+                        ${getSvgIcon('copy', 'currentColor', 'mr-info-external-link-icon')}
+                    </button>
                     <a href="${this.escapeHtml(sourceLink.url)}" target="_blank" class="mr-info-link">
                         View on ${this.escapeHtml(sourceLabel)}
                         ${this.getInfoMetadataSourceIcon(data)}
@@ -2509,6 +2543,7 @@ export const modelInfoMethods = {
                         </button>
                     ` : ''}
                 `;
+                this.bindTooltips(civitaiLinkEl);
             } else if (this.hasInfoMetadataBeenChecked(data)) {
                 civitaiLinkEl.innerHTML = `
                     <span class="mr-info-not-found">No exact metadata match</span>

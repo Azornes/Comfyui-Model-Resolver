@@ -4,8 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { bindEventOnce } from '../web/resolver/utils/dom_patch_utils.js';
-import { copyTextToClipboard } from '../web/resolver/utils/html_utils.js';
-import { getSourceKeyFromUrl } from '../web/resolver/utils/url_utils.js';
+import { copyTextToClipboard, copyTextWithFeedback, escapeHtml } from '../web/resolver/utils/html_utils.js';
+import { getModelCardUrl, getSourceKeyFromUrl } from '../web/resolver/utils/url_utils.js';
 
 const projectRoot = path.resolve(import.meta.dirname, '..');
 const resolverDialogSource = fs.readFileSync(
@@ -54,9 +54,10 @@ const handleContextMenuAction = new Function(
   `return (${extractMethod(modelInfoMethodsSource, 'handleContextMenuAction')});`
 )();
 const getContextMenuSourceLink = new Function(
+  'getModelCardUrl',
   'getSourceKeyFromUrl',
   `return (${extractMethod(modelInfoMethodsSource, 'getContextMenuSourceLink')});`
-)(getSourceKeyFromUrl);
+)(getModelCardUrl, getSourceKeyFromUrl);
 const updateContextMenuSourceItem = new Function(
   'getSvgIcon',
   `return (${extractMethod(modelInfoMethodsSource, 'updateContextMenuSourceItem')});`
@@ -65,6 +66,15 @@ const copyModelSourceLink = new Function(
   'copyTextToClipboard',
   `return (${extractMethod(modelInfoMethodsSource, 'copyModelSourceLink')});`
 )(copyTextToClipboard);
+const bindInfoDialogInteractions = new Function(
+  'copyTextWithFeedback',
+  'getSvgIcon',
+  `return (${extractMethod(modelInfoMethodsSource, 'bindInfoDialogInteractions')});`
+)(copyTextWithFeedback, getSvgIcon);
+const updateInfoDialogWithData = new Function(
+  'getSvgIcon',
+  `return (${extractMethod(modelInfoMethodsSource, 'updateInfoDialogWithData')});`
+)(getSvgIcon);
 
 function getSvgIcon(name) {
   return `<svg data-icon="${name}"></svg>`;
@@ -278,6 +288,204 @@ test('copyTextToClipboard falls back to execCommand when navigator.clipboard is 
     assert.deepEqual(execCalls, ['copy']);
     assert.equal(window.document.querySelector('textarea'), null);
   } finally {
+    if (previousNavigator === undefined) delete globalThis.navigator;
+    else Object.defineProperty(globalThis, 'navigator', { configurable: true, value: previousNavigator });
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+
+test('updateInfoDialogWithData renders copy link icon button before View on link and omits it when missing', () => {
+  const window = new Window();
+  const cases = [
+    {
+      data: {
+        filename: 'abs.safetensors',
+        resolved_path: 'E:/models/loras/abs.safetensors',
+        url: 'https://civitai.com/models/12345?modelVersionId=67890',
+        source: 'civitai',
+      },
+      label: 'CivitAI',
+      expectedUrl: 'https://civitai.com/models/12345',
+    },
+    {
+      data: {
+        filename: 'weights.safetensors',
+        resolved_path: 'E:/models/loras/weights.safetensors',
+        url: 'https://huggingface.co/owner/repo',
+        source: 'huggingface',
+      },
+      label: 'HuggingFace',
+      expectedUrl: 'https://huggingface.co/owner/repo',
+    },
+  ];
+
+  for (const testCase of cases) {
+    const dialogEl = window.document.createElement('div');
+    const linkContainer = window.document.createElement('span');
+    linkContainer.className = 'mr-info-civitai-link';
+    dialogEl.appendChild(linkContainer);
+
+    const tooltipContainers = [];
+    const dialog = {
+      escapeHtml,
+      bindInfoDialogInteractions() {},
+      rememberContextMenuSourceMetadata() {},
+      updateInfoDialogHashDisplay() {},
+      getInfoDialogModelFilePath: value => value.resolved_path || '',
+      getContextMenuSourceConfig(key) {
+        if (key === 'civitai') return { key: 'civitai', icon: 'civitai', label: 'CivitAI' };
+        if (key === 'huggingface') return { key: 'huggingface', icon: 'huggingface', label: 'HuggingFace' };
+        return { key: 'source', icon: 'externalLink', label: 'metadata source' };
+      },
+      getContextMenuSourceKey: value => value.source || '',
+      getContextMenuSourceUrlCandidates: value => (value.url ? [value.url] : []),
+      normalizeContextMenuSourceUrl: value => value,
+      buildContextMenuSourceUrlFromIds: () => '',
+      getContextMenuSourceLink,
+      getInfoMetadataSourceLabel: () => testCase.label,
+      getInfoMetadataSourceIcon: () => '<svg data-icon="source"></svg>',
+      hasInfoMetadataBeenChecked: () => true,
+      bindTooltips(el) {
+        tooltipContainers.push(el);
+      },
+      formatComponentType: value => value,
+      updateInfoDialogDescriptionSection() {},
+      updateInfoDialogImages() {},
+      getInfoDialogMedia: () => [],
+    };
+
+    updateInfoDialogWithData.call(dialog, dialogEl, testCase.data);
+
+    const copyBtn = linkContainer.querySelector('.mr-info-copy-link');
+    const viewLink = linkContainer.querySelector('a.mr-info-link');
+    assert.ok(copyBtn, `Expected copy link button for ${testCase.label}`);
+    assert.ok(viewLink, `Expected View on link for ${testCase.label}`);
+    assert.equal(copyBtn.nextElementSibling, viewLink);
+    assert.equal(copyBtn.dataset.url, testCase.expectedUrl);
+    assert.equal(viewLink.getAttribute('href'), testCase.expectedUrl);
+    assert.equal(copyBtn.dataset.tooltip, `Copy ${testCase.label} link`);
+    assert.equal(copyBtn.getAttribute('aria-label'), `Copy ${testCase.label} link`);
+    assert.match(copyBtn.innerHTML, /data-icon="copy"/);
+    assert.deepEqual(tooltipContainers, [linkContainer]);
+  }
+
+  const missingDialogEl = window.document.createElement('div');
+  const missingLinkContainer = window.document.createElement('span');
+  missingLinkContainer.className = 'mr-info-civitai-link';
+  missingDialogEl.appendChild(missingLinkContainer);
+
+  const missingDialog = {
+    escapeHtml,
+    bindInfoDialogInteractions() {},
+    rememberContextMenuSourceMetadata() {},
+    updateInfoDialogHashDisplay() {},
+    getInfoDialogModelFilePath: () => 'E:/models/loras/local.safetensors',
+    getContextMenuSourceLink: () => null,
+    hasInfoMetadataBeenChecked: () => true,
+    bindTooltips() {},
+    updateInfoDialogDescriptionSection() {},
+    updateInfoDialogImages() {},
+    getInfoDialogMedia: () => [],
+  };
+
+  updateInfoDialogWithData.call(missingDialog, missingDialogEl, { filename: 'local.safetensors' });
+  assert.equal(missingLinkContainer.querySelector('.mr-info-copy-link'), null);
+});
+
+test('info dialog copy link button copies exact URL, shows feedback, resets icon, and handles failure', async () => {
+  const window = new Window();
+  const previousNavigator = globalThis.navigator;
+  const previousDocument = globalThis.document;
+  const previousSetTimeout = globalThis.setTimeout;
+  const previousClearTimeout = globalThis.clearTimeout;
+  const copiedValues = [];
+  const notifications = [];
+  const timers = [];
+  let shouldFailClipboard = false;
+
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      clipboard: {
+        async writeText(text) {
+          if (shouldFailClipboard) throw new Error('denied');
+          copiedValues.push(text);
+        },
+      },
+    },
+  });
+  globalThis.document = window.document;
+  globalThis.setTimeout = (fn, ms) => {
+    const id = timers.length + 1;
+    timers.push({ id, fn, ms, cleared: false });
+    return id;
+  };
+  globalThis.clearTimeout = (id) => {
+    const timer = timers.find(item => item.id === id);
+    if (timer) timer.cleared = true;
+  };
+
+  try {
+    const dialogEl = window.document.createElement('div');
+    const copyBtn = window.document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'mr-info-link mr-info-copy-link';
+    copyBtn.dataset.url = 'https://civitai.com/models/12345?modelVersionId=67890';
+    copyBtn.innerHTML = getSvgIcon('copy');
+    dialogEl.appendChild(copyBtn);
+    window.document.body.appendChild(dialogEl);
+
+    const dialog = {
+      getContextMenuSourceLookupModel: value => value,
+      getContextMenuSourceConfig(key) {
+        return key === 'civitai'
+          ? { key: 'civitai', icon: 'civitai', label: 'CivitAI' }
+          : { key: 'source', icon: 'externalLink', label: 'Source' };
+      },
+      getContextMenuSourceLink,
+      copyModelSourceLink,
+      showNotification(message, type) {
+        notifications.push({ message, type });
+      },
+    };
+
+    bindInfoDialogInteractions.call(dialog, dialogEl);
+
+    const innerSvg = copyBtn.querySelector('svg');
+    innerSvg.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await new Promise(resolve => previousSetTimeout(resolve, 0));
+
+    assert.deepEqual(copiedValues, ['https://civitai.com/models/12345?modelVersionId=67890']);
+    assert.deepEqual(notifications, [{
+      message: 'Model page link copied to clipboard.',
+      type: 'success',
+    }]);
+    assert.equal(copyBtn.classList.contains('is-copied'), true);
+    assert.match(copyBtn.innerHTML, /data-icon="circleCheckBig"/);
+    assert.equal(timers.length, 1);
+    assert.equal(timers[0].ms, 1200);
+
+    // Run reset timer
+    timers[0].fn();
+    assert.equal(copyBtn.classList.contains('is-copied'), false);
+    assert.match(copyBtn.innerHTML, /data-icon="copy"/);
+
+    // Simulate clipboard failure (no execCommand fallback in happy-dom unless defined)
+    shouldFailClipboard = true;
+    notifications.length = 0;
+    copyBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    await new Promise(resolve => previousSetTimeout(resolve, 0));
+
+    assert.equal(copyBtn.classList.contains('is-copied'), false);
+    assert.match(copyBtn.innerHTML, /data-icon="copy"/);
+    assert.deepEqual(notifications, [{
+      message: 'Failed to copy model page link to clipboard.',
+      type: 'error',
+    }]);
+  } finally {
+    globalThis.setTimeout = previousSetTimeout;
+    globalThis.clearTimeout = previousClearTimeout;
     if (previousNavigator === undefined) delete globalThis.navigator;
     else Object.defineProperty(globalThis, 'navigator', { configurable: true, value: previousNavigator });
     if (previousDocument === undefined) delete globalThis.document;

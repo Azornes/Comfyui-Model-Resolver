@@ -4983,6 +4983,20 @@ button.mr-info-link:disabled {
     opacity: 0.72;
 }
 
+button.mr-info-copy-link {
+    width: var(--mr-button-height-md);
+    min-width: var(--mr-button-height-md);
+    height: var(--mr-button-height-md);
+    padding: 0;
+    flex: 0 0 auto;
+}
+
+button.mr-info-copy-link.is-copied {
+    background: rgba(114, 211, 138, 0.16);
+    border-color: rgba(114, 211, 138, 0.28);
+    color: var(--mr-accent, #72d38a);
+}
+
 .mr-info-external-link-icon {
     width: 14px;
     height: 14px;
