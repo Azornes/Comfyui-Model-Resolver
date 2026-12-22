@@ -1464,21 +1464,43 @@ button:has(.mr-node-toolbar-icon):hover .mr-node-toolbar-icon {
     -webkit-user-select: none;
 }
 
-.mr-node-popover-logo {
+.mr-node-popover-logo-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 16px;
-    height: 16px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--mr-radius-lg, 6px);
+    background: transparent;
     color: var(--mr-color-success, #72d38a);
+    cursor: pointer;
     flex-shrink: 0;
     user-select: none;
     -webkit-user-select: none;
+    transition: color 0.12s ease, background 0.12s ease, border-color 0.12s ease;
 }
 
-.mr-node-popover-logo svg {
-    width: 14px;
-    height: 14px;
+.mr-node-popover-logo-btn:hover {
+    color: #96e4a8;
+    background: rgba(114, 211, 138, 0.12);
+    border-color: rgba(114, 211, 138, 0.3);
+}
+
+.mr-node-popover-logo-btn:focus-visible {
+    outline: 2px solid rgba(114, 211, 138, 0.55);
+    outline-offset: 1px;
+}
+
+.mr-node-popover-logo-btn:active {
+    background: rgba(114, 211, 138, 0.18);
+}
+
+.mr-node-popover-logo-btn svg {
+    width: 15px;
+    height: 15px;
+    pointer-events: none;
 }
 
 .mr-node-popover-search {
@@ -2218,43 +2240,6 @@ button:has(.mr-node-toolbar-icon):hover .mr-node-toolbar-icon {
     color: var(--mr-text, #fff);
     background: rgba(255, 255, 255, 0.08);
     border-color: rgba(255, 255, 255, 0.22);
-}
-
-.mr-node-popover-footer {
-    padding: 6px 12px;
-    border-top: 1px solid var(--mr-divider, rgba(255, 255, 255, 0.08));
-    background: var(--mr-surface-glass-02, rgba(255, 255, 255, 0.02));
-    user-select: none;
-    -webkit-user-select: none;
-}
-
-.mr-node-popover-open-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    width: 100%;
-    padding: 6px 10px;
-    font-size: var(--mr-font-sm, 11px);
-    font-weight: 500;
-    color: var(--mr-text-secondary, #ccc);
-    background: transparent;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: var(--mr-radius-lg, 6px);
-    cursor: pointer;
-    transition: background 0.15s, border-color 0.15s, color 0.15s;
-}
-
-.mr-node-popover-open-btn:hover {
-    color: #fff;
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.15);
-}
-
-.mr-node-popover-open-btn svg {
-    width: 13px;
-    height: 13px;
-    color: var(--mr-color-success, #72d38a);
 }
 
 .mr-sidebar-dock-panel {

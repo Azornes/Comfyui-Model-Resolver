@@ -233,7 +233,11 @@ test('renderNodeModelPopoverHtml replaces node title with search/sort header and
   assert.doesNotMatch(html, /data-action="toggle-filter-menu"/);
   assert.match(html, /aria-label="0 models"/);
   assert.match(html, /No models detected on this node/);
-  assert.match(html, /Open Model Resolver/);
+  assert.match(html, /mr-node-popover-logo-btn[^>]*data-action="open-resolver"/);
+  assert.match(html, /data-tooltip="Open Model Resolver"/);
+  assert.doesNotMatch(html, /mr-node-popover-footer/);
+  assert.doesNotMatch(html, /mr-node-popover-open-btn/);
+  assert.ok(html.indexOf('mr-node-popover-logo-btn') < html.indexOf('mr-node-popover-search'));
 });
 
 test('renderNodeModelPopoverHtml hides filter controls for homogeneous local nodes and uses collapsible filter panel for mixed nodes', () => {
@@ -279,7 +283,8 @@ test('renderNodeModelPopoverHtml hides filter controls for homogeneous local nod
   assert.match(mixedHtml, /data-action="info"/);
   assert.match(mixedHtml, /data-action="folder"/);
   assert.match(mixedHtml, /data-action="toggle-expand"/);
-  assert.match(mixedHtml, /data-action="open-resolver"/);
+  assert.match(mixedHtml, /mr-node-popover-logo-btn[^>]*data-action="open-resolver"/);
+  assert.doesNotMatch(mixedHtml, /mr-node-popover-footer/);
 });
 
 test('renderNodeModelPopoverHtml shows active filter badge count when filter menu has active categories', () => {
@@ -545,6 +550,31 @@ test('NodeModelPopover expands to full viewport height, persists state, and auto
     assert.equal(safeStorage.getItem(NODE_POPOVER_EXPANDED_STORAGE_KEY), '0');
     assert.equal(parseInt(secondPopover.element.style.top, 10), secondPopover.originalTop);
   }, { innerHeight: 900 });
+});
+
+test('NodeModelPopover header logo button opens Model Resolver and closes popover', () => {
+  withHappyDom(() => {
+    let openCalls = 0;
+    const popover = NodeModelPopover.toggle({
+      node: { id: 12 },
+      models: [{ original_path: 'one.safetensors', category: 'loras', exists: true }],
+      handlers: {
+        openResolver: () => {
+          openCalls += 1;
+        },
+      },
+    });
+
+    assert.equal(popover.element.querySelector('.mr-node-popover-footer'), null);
+    const logoBtn = popover.element.querySelector('.mr-node-popover-logo-btn');
+    assert.ok(logoBtn);
+    assert.equal(logoBtn.dataset.action, 'open-resolver');
+    assert.equal(logoBtn.getAttribute('aria-label'), 'Open Model Resolver');
+
+    logoBtn.click();
+    assert.equal(openCalls, 1);
+    assert.equal(NodeModelPopover.activeInstance, null);
+  });
 });
 
 test('NodeModelPopover Escape closes immediately when search query is empty', () => {

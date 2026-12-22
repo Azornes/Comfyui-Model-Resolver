@@ -673,7 +673,11 @@ export function renderNodeModelPopoverHtml({
 
     return `
         <div class="mr-node-popover-header">
-            <span class="mr-node-popover-logo" aria-hidden="true">${getSvgIcon('modelResolver')}</span>
+            <button type="button"
+                class="mr-node-popover-logo-btn"
+                data-action="open-resolver"
+                aria-label="Open Model Resolver"
+                data-tooltip="Open Model Resolver">${getSvgIcon('modelResolver')}</button>
             <div class="mr-node-popover-search${totalCount === 0 ? ' is-disabled' : ''}">
                 <span class="mr-node-popover-search-icon" aria-hidden="true">${getSvgIcon('search')}</span>
                 <input type="text"
@@ -715,12 +719,6 @@ export function renderNodeModelPopoverHtml({
             <span class="mr-node-popover-expand-icon" aria-hidden="true">${getSvgIcon('chevronDown')}</span>
             <span class="mr-node-popover-expand-label">${escapeHtml(expandLabel)}</span>
         </button>
-        <div class="mr-node-popover-footer">
-            <button type="button" class="mr-node-popover-open-btn" data-action="open-resolver">
-                <span class="mr-node-popover-open-icon" aria-hidden="true">${getSvgIcon('modelResolver')}</span>
-                <span>Open Model Resolver</span>
-            </button>
-        </div>
     `.trim();
 }
 
@@ -926,17 +924,15 @@ export class NodeModelPopover {
             : this.getFilteredItems().length;
         const headerEl = this.element.querySelector?.('.mr-node-popover-header');
         const filterPanel = this.element.querySelector?.('.mr-node-popover-filter-panel');
-        const footerEl = this.element.querySelector?.('.mr-node-popover-footer');
 
         const borderHeight = 2;
         const headerHeight = headerEl?.offsetHeight || 42;
         const filterPanelHeight = (filterPanel && !filterPanel.hidden)
             ? (filterPanel.offsetHeight || 0)
             : 0;
-        const footerHeight = footerEl?.offsetHeight || 42;
         const hasExpandBar = !expandBtn.hidden && expandBtn.offsetHeight > 0;
         const expandBarHeight = hasExpandBar ? expandBtn.offsetHeight : NODE_POPOVER_EXPAND_BAR_HEIGHT;
-        const overheadHeight = borderHeight + headerHeight + filterPanelHeight + footerHeight + (hasExpandBar ? expandBarHeight : 0);
+        const overheadHeight = borderHeight + headerHeight + filterPanelHeight + (hasExpandBar ? expandBarHeight : 0);
         const contentHeight = bodyEl.scrollHeight > 0
             ? bodyEl.scrollHeight
             : (visibleCount > 0 ? visibleCount * NODE_POPOVER_ESTIMATED_ROW_HEIGHT : 56);
