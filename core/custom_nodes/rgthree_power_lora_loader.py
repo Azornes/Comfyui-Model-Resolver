@@ -76,8 +76,11 @@ def append_model(
     _widget_index: int,
     resolved_model: Optional[ResolvedModel],
     _metadata: CustomNodeMetadata,
+    *,
+    strength: float = 1.0,
+    active: bool = True,
 ) -> Optional[bool]:
-    """Append a new enabled LoRA slot without replacing existing slots."""
+    """Append a new LoRA slot without replacing existing slots."""
     new_path = _resolve_target_path(resolved_model)
     if not new_path:
         return False
@@ -95,11 +98,11 @@ def append_model(
         {"on": True, "lora": "", "strength": 1.0},
     )
     item = deepcopy(template)
-    item["on"] = True
+    item["on"] = bool(active)
     item["lora"] = new_path
-    item["strength"] = 1.0
+    item["strength"] = strength
     if "strengthTwo" in item and item["strengthTwo"] is not None:
-        item["strengthTwo"] = 1.0
+        item["strengthTwo"] = strength
 
     last_lora_index = max(
         (

@@ -252,6 +252,10 @@ def append_model(
     widget_index: int,
     resolved_model: Optional[ResolvedModel],
     metadata: CustomNodeMetadata,
+    *,
+    strength: float = 1.0,
+    active: bool = True,
+    allow_duplicates: bool = False,
 ) -> Optional[bool]:
     """Append a new LoRA entry without replacing existing list entries."""
     adapter_id = metadata.adapter_id
@@ -285,23 +289,24 @@ def append_model(
     if not new_name:
         return False
 
-    new_name_lower = new_name.lower()
-    for lora_item in lora_list:
-        if not isinstance(lora_item, dict):
-            continue
-        current_name = str(lora_item.get("name", "")).strip()
-        if current_name.lower() == new_name_lower:
-            log.info(
-                f"Skipping append for duplicate Lora Manager entry: {new_name}"
-            )
-            return False
+    if not allow_duplicates:
+        new_name_lower = new_name.lower()
+        for lora_item in lora_list:
+            if not isinstance(lora_item, dict):
+                continue
+            current_name = str(lora_item.get("name", "")).strip()
+            if current_name.lower() == new_name_lower:
+                log.info(
+                    f"Skipping append for duplicate Lora Manager entry: {new_name}"
+                )
+                return False
 
     lora_list.append(
         {
             "name": new_name,
-            "strength": 1.0,
-            "clipStrength": 1.0,
-            "active": True,
+            "strength": strength,
+            "clipStrength": strength,
+            "active": bool(active),
             "expanded": False,
             "locked": False,
         }
@@ -311,7 +316,7 @@ def append_model(
         len(widgets_values) > TEXT_WIDGET_INDEX
         and isinstance(widgets_values[TEXT_WIDGET_INDEX], str)
     ):
-        token = f"<lora:{new_name}:1>"
+        token = f"<lora:{new_name}:{strength:g}>"
         widgets_values[TEXT_WIDGET_INDEX] = (
             f"{widgets_values[TEXT_WIDGET_INDEX]} {token}".strip()
         )

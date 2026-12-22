@@ -5,26 +5,32 @@ import os
 import re
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
-from copy import deepcopy
 from typing import Any, Dict, List, Optional
 
 from .contracts import ModelReference, Resolution, ResolvedModel
-from .custom_nodes import get_custom_node_resolution_metadata
-from .custom_nodes.h3_lora_stack import _dump_rows as _dump_h3_lora_rows
+from .custom_nodes import (
+    append_custom_node_model,
+    get_custom_node_model_adapter,
+    get_custom_node_resolution_metadata,
+)
 from .custom_nodes.h3_lora_stack import _load_rows as _load_h3_lora_rows
+from .custom_nodes.h3_lora_stack import _set_rows as _set_h3_lora_stack_rows
+from .custom_nodes.lora_manager import NODE_TYPES as _LORA_MANAGER_NODE_TYPES
+from .custom_nodes.lora_manager import (
+    _sync_named_values as _sync_lora_manager_named_values,
+)
 from .path_utils import get_filename_from_path
 from .type_utils import CATEGORY_MAP, normalize_category_token
 from .workflow import dynamic_widgets
 from .workflow.widgets import get_widget_name_candidates, normalize_widget_name
 from .workflow_updater import update_model_path
 
-_LORA_MANAGER_NODE_TYPES = {
-    "LoraLoaderV2",
-    "Lora Loader (LoraManager)",
-    "Lora Stacker (LoraManager)",
-}
-_POWER_LORA_NODE_TYPE = "Power Lora Loader (rgthree)"
 _H3_LORA_STACK_NODE_TYPE = "H3VideoLoraStackForImage"
+_APPEND_EMPTY_REASONS = {
+    "lora-manager": "This LoRA Manager node has no appendable LoRA list",
+    "rgthree-power-lora-loader": "This Power LoRA node has no appendable LoRA slots",
+    "h3-lora-stack": "This H3 Image LoRA Stack node has no appendable LoRA list",
+}
 _LORA_MODEL_WIDGET_TYPES = {
     "LoraLoader",
     "LoraLoaderModelOnly",
@@ -524,175 +530,50 @@ def _lora_name(source: Mapping[str, Any]) -> str:
     return stem or filename
 
 
-def _sync_lora_manager_named_values(node: Mapping[str, Any]) -> None:
-    """Mirror Lora Manager's list and text widgets when named values exist."""
-    named_values = node.get("widgets_values_named")
-    widgets_values = node.get("widgets_values")
-    if not isinstance(named_values, dict) or not isinstance(widgets_values, list):
-        return
-    if (
-        len(widgets_values) > 1
-        and "text" in named_values
-        and isinstance(widgets_values[1], str)
-    ):
-        named_values["text"] = widgets_values[1]
-    if (
-        len(widgets_values) > 2
-        and "loras" in named_values
-        and isinstance(widgets_values[2], list)
-    ):
-        named_values["loras"] = deepcopy(widgets_values[2])
-
-
-def _insert_named_power_lora_values(
+def _append_lora_sources(
     node: Dict[str, Any],
-    items: Sequence[Mapping[str, Any]],
-) -> None:
-    """Keep Power LoRA's named widget mirror aligned with inserted slots."""
-    named_values = node.get("widgets_values_named")
-    if not isinstance(named_values, dict) or not items:
-        return
-
-    lora_key_indexes = [
-        index
-        for index, key in enumerate(named_values)
-        if re.fullmatch(r"lora_\d+", str(key))
-    ]
-    if lora_key_indexes:
-        insert_index = lora_key_indexes[-1] + 1
-        numbers = []
-        for key in named_values:
-            match = re.fullmatch(r"lora_(\d+)", str(key))
-            if match:
-                numbers.append(int(match.group(1)))
-        next_number = max(numbers, default=0) + 1
-    else:
-        insert_index = len(named_values)
-        next_number = 1
-
-    entries = list(named_values.items())
-    additions = [
-        (f"lora_{next_number + offset}", deepcopy(item))
-        for offset, item in enumerate(items)
-    ]
-    named_values.clear()
-    named_values.update(
-        entries[:insert_index] + additions + entries[insert_index:]
-    )
-
-
-def _set_h3_lora_stack_rows(
-    node: Dict[str, Any],
-    rows: List[Dict[str, Any]],
-    stored_as_string: bool,
-) -> None:
-    widgets_values = node.get("widgets_values")
-    if not isinstance(widgets_values, list) or not widgets_values:
-        return
-    serialized = _dump_h3_lora_rows(rows) if stored_as_string else rows
-    widgets_values[0] = serialized
-    named_values = node.get("widgets_values_named")
-    if isinstance(named_values, dict) and "loras" in named_values:
-        named_values["loras"] = serialized if stored_as_string else deepcopy(rows)
-
-
-def _append_h3_lora_stack_models(
-    node: Dict[str, Any],
+    reference: ModelReference,
     sources: Sequence[Mapping[str, Any]],
 ) -> int:
-    widgets_values = node.get("widgets_values", [])
-    if not isinstance(widgets_values, list) or not widgets_values:
+    """Append source LoRAs through the target node's custom-node adapter."""
+    adapter = get_custom_node_model_adapter(node)
+    if adapter is None or not adapter.append_model:
         return 0
-    rows, stored_as_string = _load_h3_lora_rows(widgets_values[0])
-    if rows is None:
-        return 0
+    metadata = get_custom_node_resolution_metadata(reference)
+    widget_index = reference.widget_index if isinstance(reference.widget_index, int) else 0
     appended = 0
     for source in sources:
         source_strength = source.get("strength")
         source_active = source.get("active")
-        rows.append({
-            "enabled": source_active if source_active is not None else True,
-            "name": str(source["path"]),
+        options: Dict[str, Any] = {
             "strength": source_strength if source_strength is not None else 1.0,
-        })
-        appended += 1
-    if appended:
-        _set_h3_lora_stack_rows(node, rows, stored_as_string)
+            "active": source_active if source_active is not None else True,
+        }
+        if adapter.adapter_id == "lora-manager":
+            options["allow_duplicates"] = True
+        if append_custom_node_model(
+            node,
+            widget_index,
+            _resolved_model(source),
+            metadata,
+            **options,
+        ):
+            appended += 1
     return appended
 
 
-def _append_lora_manager_models(
-    node: Dict[str, Any],
-    sources: Sequence[Mapping[str, Any]],
-) -> int:
-    widgets_values = node.get("widgets_values", [])
-    if not isinstance(widgets_values, list) or len(widgets_values) <= 2:
-        return 0
-    lora_list = widgets_values[2]
-    if not isinstance(lora_list, list):
-        return 0
-
-    template = next((item for item in lora_list if isinstance(item, dict)), {})
-    appended_names = []
-    for source in sources:
-        item = deepcopy(template)
-        name = _lora_name(source)
-        item["name"] = name
-        source_strength = source.get("strength")
-        item["strength"] = source_strength if source_strength is not None else 1.0
-        if "clipStrength" in item:
-            item["clipStrength"] = item["strength"]
-        source_active = source.get("active")
-        item["active"] = source_active if source_active is not None else True
-        lora_list.append(item)
-        appended_names.append((name, item["strength"]))
-
-    if len(widgets_values) > 1 and isinstance(widgets_values[1], str) and appended_names:
-        tokens = " ".join(
-            f"<lora:{name}:{strength:g}>"
-            for name, strength in appended_names
-            if isinstance(strength, (int, float))
-        )
-        if tokens:
-            widgets_values[1] = f"{widgets_values[1]} {tokens}".strip()
-    return len(appended_names)
+def _get_appendable_lora_adapter(node: Dict[str, Any]):
+    adapter = get_custom_node_model_adapter(node)
+    if adapter and adapter.append_model and adapter.category_hint == "loras":
+        return adapter
+    return None
 
 
-def _append_power_lora_models(
-    node: Dict[str, Any],
-    sources: Sequence[Mapping[str, Any]],
-) -> int:
-    widgets_values = node.get("widgets_values", [])
-    if not isinstance(widgets_values, list):
-        return 0
-    template = next(
-        (item for item in reversed(widgets_values) if isinstance(item, dict) and "lora" in item),
-        {"on": True, "lora": "", "strength": 1.0},
+def _append_empty_reason(adapter_id: str) -> str:
+    return _APPEND_EMPTY_REASONS.get(
+        adapter_id,
+        "This node has no appendable LoRA list",
     )
-    appended_items = []
-    for source in sources:
-        item = deepcopy(template)
-        item["lora"] = str(source["path"])
-        source_strength = source.get("strength")
-        item["strength"] = source_strength if source_strength is not None else 1.0
-        source_active = source.get("active")
-        item["on"] = source_active if source_active is not None else True
-        appended_items.append(item)
-
-    if not appended_items:
-        return 0
-    last_lora_index = max(
-        (
-            index
-            for index, value in enumerate(widgets_values)
-            if isinstance(value, dict) and "lora" in value
-        ),
-        default=len(widgets_values) - 1,
-    )
-    insert_index = last_lora_index + 1
-    widgets_values[insert_index:insert_index] = appended_items
-    _insert_named_power_lora_values(node, appended_items)
-    return len(appended_items)
 
 
 def transfer_models_to_workflow(
@@ -832,29 +713,11 @@ def transfer_models_to_workflow(
             if category:
                 refs_by_category.setdefault(category, []).append(reference)
 
+        appendable_lora_adapter = _get_appendable_lora_adapter(node)
         if normalized_mode == "merge":
-            if node_type in _LORA_MANAGER_NODE_TYPES:
+            if appendable_lora_adapter is not None:
                 lora_sources = transfer_sources_by_category.get("loras", [])
-                appended = _append_lora_manager_models(node, lora_sources)
-                if appended:
-                    _sync_lora_manager_named_values(node)
-                    updates.append({
-                        "node_id": scope_refs[0].node_id,
-                        "node_type": node_type,
-                        "category": "loras",
-                        "operation": "merge",
-                        "count": appended,
-                    })
-                elif lora_sources:
-                    skipped.append({
-                        "node_id": scope_refs[0].node_id,
-                        "reason": "This LoRA Manager node has no appendable LoRA list",
-                    })
-                continue
-
-            if node_type == _POWER_LORA_NODE_TYPE:
-                lora_sources = transfer_sources_by_category.get("loras", [])
-                appended = _append_power_lora_models(node, lora_sources)
+                appended = _append_lora_sources(node, scope_refs[0], lora_sources)
                 if appended:
                     updates.append({
                         "node_id": scope_refs[0].node_id,
@@ -866,25 +729,7 @@ def transfer_models_to_workflow(
                 elif lora_sources:
                     skipped.append({
                         "node_id": scope_refs[0].node_id,
-                        "reason": "This Power LoRA node has no appendable LoRA slots",
-                    })
-                continue
-
-            if node_type == _H3_LORA_STACK_NODE_TYPE:
-                lora_sources = transfer_sources_by_category.get("loras", [])
-                appended = _append_h3_lora_stack_models(node, lora_sources)
-                if appended:
-                    updates.append({
-                        "node_id": scope_refs[0].node_id,
-                        "node_type": node_type,
-                        "category": "loras",
-                        "operation": "merge",
-                        "count": appended,
-                    })
-                elif lora_sources:
-                    skipped.append({
-                        "node_id": scope_refs[0].node_id,
-                        "reason": "This H3 Image LoRA Stack node has no appendable LoRA list",
+                        "reason": _append_empty_reason(appendable_lora_adapter.adapter_id),
                     })
                 continue
 
@@ -901,10 +746,7 @@ def transfer_models_to_workflow(
                 })
             continue
 
-        if normalized_mode == "replace-add" and (
-            node_type in _LORA_MANAGER_NODE_TYPES
-            or node_type in {_POWER_LORA_NODE_TYPE, _H3_LORA_STACK_NODE_TYPE}
-        ):
+        if normalized_mode == "replace-add" and appendable_lora_adapter is not None:
             lora_references = refs_by_category.get("loras", [])
             lora_sources = transfer_sources_by_category.get("loras", [])
             used_source_ids = set()
@@ -963,55 +805,21 @@ def transfer_models_to_workflow(
             append_sources = [
                 source for source in lora_sources if id(source) not in used_source_ids
             ]
-            if node_type in _LORA_MANAGER_NODE_TYPES:
-                appended = _append_lora_manager_models(node, append_sources)
-                if appended:
-                    _sync_lora_manager_named_values(node)
-                    requires_full_reload = True
-                    updates.append({
-                        "node_id": scope_refs[0].node_id,
-                        "node_type": node_type,
-                        "category": "loras",
-                        "operation": "replace-add",
-                        "count": appended,
-                    })
-                elif append_sources:
-                    skipped.append({
-                        "node_id": scope_refs[0].node_id,
-                        "reason": "This LoRA Manager node has no appendable LoRA list",
-                    })
-            elif node_type == _H3_LORA_STACK_NODE_TYPE:
-                appended = _append_h3_lora_stack_models(node, append_sources)
-                if appended:
-                    requires_full_reload = True
-                    updates.append({
-                        "node_id": scope_refs[0].node_id,
-                        "node_type": node_type,
-                        "category": "loras",
-                        "operation": "replace-add",
-                        "count": appended,
-                    })
-                elif append_sources:
-                    skipped.append({
-                        "node_id": scope_refs[0].node_id,
-                        "reason": "This H3 Image LoRA Stack node has no appendable LoRA list",
-                    })
-            else:
-                appended = _append_power_lora_models(node, append_sources)
-                if appended:
-                    requires_full_reload = True
-                    updates.append({
-                        "node_id": scope_refs[0].node_id,
-                        "node_type": node_type,
-                        "category": "loras",
-                        "operation": "replace-add",
-                        "count": appended,
-                    })
-                elif append_sources:
-                    skipped.append({
-                        "node_id": scope_refs[0].node_id,
-                        "reason": "This Power LoRA node has no appendable LoRA slots",
-                    })
+            appended = _append_lora_sources(node, scope_refs[0], append_sources)
+            if appended:
+                requires_full_reload = True
+                updates.append({
+                    "node_id": scope_refs[0].node_id,
+                    "node_type": node_type,
+                    "category": "loras",
+                    "operation": "replace-add",
+                    "count": appended,
+                })
+            elif append_sources:
+                skipped.append({
+                    "node_id": scope_refs[0].node_id,
+                    "reason": _append_empty_reason(appendable_lora_adapter.adapter_id),
+                })
             continue
 
         for category, references in refs_by_category.items():

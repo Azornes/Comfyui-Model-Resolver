@@ -4,6 +4,7 @@ import {
     isExistingResolvedModel,
     toResolverContextModel,
 } from "../node_context_menu.js";
+import { canCustomNodeAppendCategory } from "../custom_nodes/registry.js";
 import { normalizeCategoryValue } from "../utils/category_utils.js";
 import {
     extractWorkflowPrompts,
@@ -21,13 +22,6 @@ const METADATA_PROMPT_ROLES = ['positive', 'negative'];
 const MAX_PROMPT_PREVIEW_LENGTH = 12_000;
 const COPY_ICON_HTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
 
-const MERGE_LORA_NODE_TYPES = new Set([
-    'LoraLoaderV2',
-    'Lora Loader (LoraManager)',
-    'Lora Stacker (LoraManager)',
-]);
-const MERGE_POWER_LORA_NODE_TYPE = 'Power Lora Loader (rgthree)';
-const MERGE_H3_LORA_NODE_TYPE = 'H3VideoLoraStackForImage';
 const TRANSFER_ACTIVITY_SCOPES = new Set(['all', 'active', 'inactive']);
 
 function normalizeTransferMode(value) {
@@ -55,10 +49,7 @@ function isTransferActivityAllowed(value, scope) {
 }
 
 function isAppendableLoraNodeType(nodeType) {
-    const normalizedType = String(nodeType || '');
-    return MERGE_LORA_NODE_TYPES.has(normalizedType)
-        || normalizedType === MERGE_POWER_LORA_NODE_TYPE
-        || normalizedType === MERGE_H3_LORA_NODE_TYPE;
+    return canCustomNodeAppendCategory(nodeType, 'loras');
 }
 
 function normalizeTransferCategory(value) {

@@ -175,6 +175,7 @@ def append_custom_node_model(
     widget_index: int,
     resolved_model: Optional[ResolvedModel],
     metadata: CustomNodeMetadata,
+    **options: Any,
 ) -> Optional[bool]:
     """Dispatch appending a model entry, returning None when unsupported."""
     adapter = get_custom_node_model_adapter(node)
@@ -185,6 +186,7 @@ def append_custom_node_model(
         widget_index,
         resolved_model,
         metadata,
+        **options,
     )
 
 

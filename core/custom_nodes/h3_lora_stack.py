@@ -238,13 +238,34 @@ def update_model_path(
     return True
 
 
+def _set_rows(
+    node: Dict[str, Any],
+    rows: List[Dict[str, Any]],
+    stored_as_string: bool,
+) -> None:
+    widgets_values = node.get("widgets_values")
+    if not isinstance(widgets_values, list) or not widgets_values:
+        return
+    serialized = _dump_rows(rows) if stored_as_string else rows
+    widgets_values[LORAS_WIDGET_INDEX] = serialized
+
+    named_values = node.get("widgets_values_named")
+    if isinstance(named_values, dict) and "loras" in named_values:
+        named_values["loras"] = serialized if stored_as_string else [
+            dict(row) if isinstance(row, dict) else row for row in rows
+        ]
+
+
 def append_model(
     node: Dict[str, Any],
     widget_index: int,
     resolved_model: Optional[ResolvedModel],
     _metadata: CustomNodeMetadata,
+    *,
+    strength: float = 1.0,
+    active: bool = True,
 ) -> Optional[bool]:
-    """Append a new enabled LoRA row inside the serialized H3 stack widget."""
+    """Append a new LoRA row inside the serialized H3 stack widget."""
     if widget_index != LORAS_WIDGET_INDEX or resolved_model is None:
         return False
 
@@ -261,15 +282,8 @@ def append_model(
         log.warning("H3 Image LoRA Stack loras widget could not be parsed")
         return False
 
-    rows.append({"enabled": True, "name": new_name, "strength": 1.0})
-    serialized = _dump_rows(rows) if stored_as_string else rows
-    widgets_values[LORAS_WIDGET_INDEX] = serialized
-
-    named_values = node.get("widgets_values_named")
-    if isinstance(named_values, dict) and "loras" in named_values:
-        named_values["loras"] = serialized if stored_as_string else [
-            dict(row) if isinstance(row, dict) else row for row in rows
-        ]
+    rows.append({"enabled": bool(active), "name": new_name, "strength": strength})
+    _set_rows(node, rows, stored_as_string)
 
     log.info(f"Appended H3 Image LoRA Stack model: {new_name}")
     return True
