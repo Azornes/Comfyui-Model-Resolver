@@ -1,11 +1,17 @@
 import { getSvgIcon } from '../utils/icon_utils.js';
-import { escapeHtml } from './utils/html_utils.js';
+import { escapeHtml, safeStorage } from './utils/html_utils.js';
 import {
     getResolvedModelCategoryLabel,
     getResolvedModelFilename,
 } from './node_context_menu.js';
 
 export const NODE_POPOVER_SORT_MODES = ['default', 'name-asc', 'name-desc'];
+export const NODE_POPOVER_DEFAULT_BODY_MAX_HEIGHT = 360;
+export const NODE_POPOVER_MIN_BODY_HEIGHT = 120;
+export const NODE_POPOVER_VIEWPORT_MARGIN = 10;
+export const NODE_POPOVER_EXPAND_BAR_HEIGHT = 28;
+export const NODE_POPOVER_ESTIMATED_ROW_HEIGHT = 46;
+export const NODE_POPOVER_EXPANDED_STORAGE_KEY = 'mr_node_popover_expanded';
 
 const SORT_MODE_META = {
     default: {
@@ -36,6 +42,39 @@ function getNormalizedCategoryKey(model = {}) {
     return String(model?.category || 'unknown').trim().toLowerCase() || 'unknown';
 }
 
+function normalizeCategorySelection(categories = null, legacyCategory = 'all') {
+    const selected = new Set();
+    if (categories instanceof Set || Array.isArray(categories)) {
+        for (const item of categories) {
+            const key = String(item || '').trim().toLowerCase();
+            if (key && key !== 'all') {
+                selected.add(key);
+            }
+        }
+        return selected;
+    }
+    const single = String(legacyCategory || 'all').trim().toLowerCase();
+    if (single && single !== 'all') {
+        selected.add(single);
+    }
+    return selected;
+}
+
+function getActiveFilterCount(
+    selectedCategories,
+    statusFilter = 'all',
+    { hasCategories = false, hasMixedStatus = false } = {},
+) {
+    let count = 0;
+    if (hasCategories && selectedCategories?.size > 0) {
+        count += selectedCategories.size;
+    }
+    if (hasMixedStatus && statusFilter && statusFilter !== 'all') {
+        count += 1;
+    }
+    return count;
+}
+
 function getSortModeMeta(sortMode = 'default') {
     return SORT_MODE_META[sortMode] || SORT_MODE_META.default;
 }
@@ -43,6 +82,91 @@ function getSortModeMeta(sortMode = 'default') {
 function renderSortButtonInnerHtml(sortMode = 'default') {
     const meta = getSortModeMeta(sortMode);
     return `${getSvgIcon(meta.icon)}<span>${meta.label}</span>`;
+}
+
+function renderFilterButtonInnerHtml(activeCount = 0) {
+    const badge = activeCount > 0
+        ? `<span class="mr-node-popover-filter-badge">${activeCount}</span>`
+        : '';
+    return `${getSvgIcon('filter')}${badge}`;
+}
+
+function getExpandButtonLabel(isExpanded = false, visibleCount = 0) {
+    if (isExpanded) return 'Show Less';
+    return visibleCount > 0 ? `Show All (${visibleCount})` : 'Show All';
+}
+
+/**
+ * Computes popover body max-height, total max-height, and vertical top position
+ * so expanding fills the visible viewport cleanly without overflowing.
+ * @param {Object} params Layout parameters
+ * @returns {{ canExpand: boolean, isExpanded: boolean, bodyMaxHeight: number, totalHeight: number, top: number }}
+ */
+export function computePopoverLayout({
+    viewportHeight = 900,
+    originalTop = 100,
+    overheadHeight = 110,
+    contentHeight = 0,
+    wantsExpanded = false,
+    defaultBodyMaxHeight = NODE_POPOVER_DEFAULT_BODY_MAX_HEIGHT,
+    viewportMargin = NODE_POPOVER_VIEWPORT_MARGIN,
+    minBodyHeight = NODE_POPOVER_MIN_BODY_HEIGHT,
+    expandBarHeight = NODE_POPOVER_EXPAND_BAR_HEIGHT,
+    hasExpandBar = false,
+} = {}) {
+    const safeViewportHeight = Math.max(200, Number(viewportHeight) || 900);
+    const safeMargin = Math.max(0, Number(viewportMargin) || 0);
+    const safeContentHeight = Math.max(0, Number(contentHeight) || 0);
+    const safeOriginalTop = Number.isFinite(Number(originalTop)) ? Number(originalTop) : safeMargin;
+    const baseOverhead = Math.max(0, Number(overheadHeight) || 0);
+
+    const maxExpandedTotal = Math.max(0, safeViewportHeight - safeMargin * 2);
+    const expandedOverhead = baseOverhead + (hasExpandBar ? 0 : expandBarHeight);
+    const maxExpandedBodyHeight = Math.max(minBodyHeight, maxExpandedTotal - expandedOverhead);
+    const compactBodyMaxHeight = Math.min(
+        defaultBodyMaxHeight,
+        Math.max(minBodyHeight, maxExpandedTotal - baseOverhead),
+    );
+
+    const needsOverflow = safeContentHeight > compactBodyMaxHeight + 2;
+    const canExpand = needsOverflow && maxExpandedBodyHeight > compactBodyMaxHeight + 8;
+
+    if (canExpand && wantsExpanded) {
+        const bodyMaxHeight = Math.min(safeContentHeight, maxExpandedBodyHeight);
+        const totalHeight = Math.min(maxExpandedTotal, bodyMaxHeight + expandedOverhead);
+        let top = safeOriginalTop;
+        if (top + totalHeight > safeViewportHeight - safeMargin) {
+            top = safeViewportHeight - safeMargin - totalHeight;
+        }
+        top = Math.max(safeMargin, top);
+        return {
+            canExpand: true,
+            isExpanded: true,
+            bodyMaxHeight: Math.ceil(bodyMaxHeight),
+            totalHeight: Math.ceil(totalHeight),
+            top: Math.round(top),
+        };
+    }
+
+    const activeOverhead = canExpand ? expandedOverhead : baseOverhead;
+    const bodyCap = canExpand
+        ? Math.min(defaultBodyMaxHeight, Math.max(minBodyHeight, maxExpandedTotal - activeOverhead))
+        : compactBodyMaxHeight;
+    const visibleBodyHeight = Math.min(safeContentHeight, bodyCap);
+    const totalHeight = Math.min(maxExpandedTotal, visibleBodyHeight + activeOverhead);
+    let top = safeOriginalTop;
+    if (top + totalHeight > safeViewportHeight - safeMargin) {
+        top = safeViewportHeight - safeMargin - totalHeight;
+    }
+    top = Math.max(safeMargin, top);
+
+    return {
+        canExpand,
+        isExpanded: false,
+        bodyMaxHeight: Math.ceil(bodyCap),
+        totalHeight: Math.ceil(totalHeight),
+        top: Math.round(top),
+    };
 }
 
 /**
@@ -139,6 +263,7 @@ export function filterAndSortPopoverModels(
         query = '',
         sort = 'default',
         category = 'all',
+        categories = null,
         status = 'all',
         formatCategory = null,
     } = {},
@@ -149,7 +274,7 @@ export function filterAndSortPopoverModels(
         .toLowerCase()
         .split(/\s+/)
         .filter(Boolean);
-    const normalizedCategory = String(category || 'all').trim().toLowerCase() || 'all';
+    const selectedCategories = normalizeCategorySelection(categories, category);
     const normalizedStatus = String(status || 'all').trim().toLowerCase() || 'all';
 
     const items = [];
@@ -158,7 +283,7 @@ export function filterAndSortPopoverModels(
         const categoryKey = getNormalizedCategoryKey(model);
         const missingOrPending = isModelMissingOrPending(model);
 
-        if (normalizedCategory !== 'all' && categoryKey !== normalizedCategory) {
+        if (selectedCategories.size > 0 && !selectedCategories.has(categoryKey)) {
             continue;
         }
         if (normalizedStatus === 'local' && missingOrPending) {
@@ -394,48 +519,78 @@ export function renderNodeModelRowsHtml(items = [], { totalCount = 0 } = {}) {
     }).join('');
 }
 
-function renderPopoverFiltersHtml({
+function renderPopoverFilterPanelHtml({
     categoryFilters = [],
-    activeCategory = 'all',
+    selectedCategories = new Set(),
     statusCounts = { local: 0, missing: 0, hasMixed: false },
     activeStatus = 'all',
+    totalCount = 0,
+    isOpen = false,
 } = {}) {
     const showCategories = categoryFilters.length > 1;
     const showStatus = statusCounts.hasMixed;
     if (!showCategories && !showStatus) return '';
 
-    const normalizedCategory = String(activeCategory || 'all').trim().toLowerCase() || 'all';
     const normalizedStatus = String(activeStatus || 'all').trim().toLowerCase() || 'all';
+    const hasSelectedCategories = selectedCategories.size > 0;
 
-    const categoryHtml = showCategories
-        ? [
-            `<button type="button" class="mr-node-popover-filter-chip${normalizedCategory === 'all' ? ' is-active' : ''}" data-action="filter-category" data-category="all" aria-pressed="${normalizedCategory === 'all' ? 'true' : 'false'}">All</button>`,
-            ...categoryFilters.map(item => {
-                const isActive = normalizedCategory === item.key;
-                return `<button type="button" class="mr-node-popover-filter-chip mr-node-popover-filter-chip--${item.colorKey}${isActive ? ' is-active' : ''}" data-action="filter-category" data-category="${escapeHtml(item.key)}" aria-pressed="${isActive ? 'true' : 'false'}">${escapeHtml(item.label)} <span class="mr-node-popover-filter-count">${item.count}</span></button>`;
-            }),
-        ].join('')
+    const categorySectionHtml = showCategories
+        ? `
+            <div class="mr-node-popover-filter-section">
+                <div class="mr-node-popover-filter-section-header">
+                    <span>Categories</span>
+                    <button type="button"
+                        class="mr-node-popover-filter-reset"
+                        data-action="clear-categories"${hasSelectedCategories ? '' : ' hidden'}>Reset</button>
+                </div>
+                <div class="mr-node-popover-filter-options" role="group" aria-label="Filter by category">
+                    <button type="button"
+                        class="mr-node-popover-filter-option${hasSelectedCategories ? '' : ' is-checked'}"
+                        role="checkbox"
+                        aria-checked="${hasSelectedCategories ? 'false' : 'true'}"
+                        data-action="clear-categories">
+                        <span class="mr-node-popover-filter-check" aria-hidden="true">${getSvgIcon('check')}</span>
+                        <span class="mr-node-popover-filter-label">All</span>
+                        <span class="mr-node-popover-filter-count">${totalCount}</span>
+                    </button>
+                    ${categoryFilters.map(item => {
+                        const isChecked = selectedCategories.has(item.key);
+                        return `<button type="button"
+                            class="mr-node-popover-filter-option${isChecked ? ' is-checked' : ''}"
+                            role="checkbox"
+                            aria-checked="${isChecked ? 'true' : 'false'}"
+                            data-action="toggle-category"
+                            data-category="${escapeHtml(item.key)}">
+                            <span class="mr-node-popover-filter-check" aria-hidden="true">${getSvgIcon('check')}</span>
+                            <span class="mr-node-popover-filter-dot mr-node-popover-filter-dot--${item.colorKey}" aria-hidden="true"></span>
+                            <span class="mr-node-popover-filter-label">${escapeHtml(item.label)}</span>
+                            <span class="mr-node-popover-filter-count">${item.count}</span>
+                        </button>`;
+                    }).join('')}
+                </div>
+            </div>
+        `
         : '';
 
-    const dividerHtml = (showCategories && showStatus)
-        ? '<span class="mr-node-popover-filter-sep" aria-hidden="true"></span>'
-        : '';
-
-    const statusHtml = showStatus
-        ? [
-            !showCategories
-                ? `<button type="button" class="mr-node-popover-filter-chip${normalizedStatus === 'all' ? ' is-active' : ''}" data-action="filter-status" data-status="all" aria-pressed="${normalizedStatus === 'all' ? 'true' : 'false'}">All</button>`
-                : '',
-            `<button type="button" class="mr-node-popover-filter-chip${normalizedStatus === 'local' ? ' is-active' : ''}" data-action="filter-status" data-status="local" aria-pressed="${normalizedStatus === 'local' ? 'true' : 'false'}">Local <span class="mr-node-popover-filter-count">${statusCounts.local}</span></button>`,
-            `<button type="button" class="mr-node-popover-filter-chip${normalizedStatus === 'missing' ? ' is-active' : ''}" data-action="filter-status" data-status="missing" aria-pressed="${normalizedStatus === 'missing' ? 'true' : 'false'}">Missing <span class="mr-node-popover-filter-count">${statusCounts.missing}</span></button>`,
-        ].join('')
+    const statusSectionHtml = showStatus
+        ? `
+            <div class="mr-node-popover-filter-section">
+                <div class="mr-node-popover-filter-section-header">
+                    <span>Status</span>
+                </div>
+                <div class="mr-node-popover-filter-status-row" role="group" aria-label="Filter by status">
+                    <button type="button" class="mr-node-popover-filter-chip${normalizedStatus === 'all' ? ' is-active' : ''}" data-action="filter-status" data-status="all" aria-pressed="${normalizedStatus === 'all' ? 'true' : 'false'}">All</button>
+                    <button type="button" class="mr-node-popover-filter-chip${normalizedStatus === 'local' ? ' is-active' : ''}" data-action="filter-status" data-status="local" aria-pressed="${normalizedStatus === 'local' ? 'true' : 'false'}">Local <span class="mr-node-popover-filter-count">${statusCounts.local}</span></button>
+                    <button type="button" class="mr-node-popover-filter-chip${normalizedStatus === 'missing' ? ' is-active' : ''}" data-action="filter-status" data-status="missing" aria-pressed="${normalizedStatus === 'missing' ? 'true' : 'false'}">Missing <span class="mr-node-popover-filter-count">${statusCounts.missing}</span></button>
+                </div>
+            </div>
+        `
         : '';
 
     return `
-        <div class="mr-node-popover-filters" role="group" aria-label="Filter models">
-            ${categoryHtml}
-            ${dividerHtml}
-            ${statusHtml}
+        <div class="mr-node-popover-filter-panel" aria-label="Model filters"${isOpen ? '' : ' hidden'}>
+            ${categorySectionHtml}
+            ${statusSectionHtml}
         </div>
     `;
 }
@@ -447,8 +602,12 @@ function renderPopoverFiltersHtml({
  * @param {Function|null} options.formatCategory Optional category formatter
  * @param {string} options.query Initial search query
  * @param {string} options.sort Initial sort mode ('default' | 'name-asc' | 'name-desc')
- * @param {string} options.category Initial category filter
+ * @param {string} options.category Legacy single category filter
+ * @param {Array|Set|null} options.categories Multi-select category filters
  * @param {string} options.status Initial status filter ('all' | 'local' | 'missing')
+ * @param {boolean} options.filterMenuOpen Whether the collapsible filter panel is open
+ * @param {boolean} options.isExpanded Whether the list is expanded to viewport height
+ * @param {boolean} options.canExpand Whether the expand toggle button should be visible
  * @returns {string} HTML string
  */
 export function renderNodeModelPopoverHtml({
@@ -457,14 +616,19 @@ export function renderNodeModelPopoverHtml({
     query = '',
     sort = 'default',
     category = 'all',
+    categories = null,
     status = 'all',
+    filterMenuOpen = false,
+    isExpanded = false,
+    canExpand = false,
 } = {}) {
     const safeModels = Array.isArray(models) ? models : [];
     const totalCount = safeModels.length;
+    const selectedCategories = normalizeCategorySelection(categories, category);
     const filteredItems = filterAndSortPopoverModels(safeModels, {
         query,
         sort,
-        category,
+        categories: selectedCategories,
         status,
         formatCategory,
     });
@@ -473,13 +637,39 @@ export function renderNodeModelPopoverHtml({
     const sortMeta = getSortModeMeta(sortMode);
     const categoryFilters = getPopoverCategoryFilters(safeModels, formatCategory);
     const statusCounts = getPopoverStatusCounts(safeModels);
-    const filtersHtml = renderPopoverFiltersHtml({
+    const hasCategories = categoryFilters.length > 1;
+    const hasFilterOptions = hasCategories || statusCounts.hasMixed;
+    const activeFilterCount = getActiveFilterCount(selectedCategories, status, {
+        hasCategories,
+        hasMixedStatus: statusCounts.hasMixed,
+    });
+    const filterBtnClasses = [
+        'mr-node-popover-filter-btn',
+        filterMenuOpen ? 'is-open' : '',
+        activeFilterCount > 0 ? 'is-active' : '',
+    ].filter(Boolean).join(' ');
+    const filterTooltip = activeFilterCount > 0
+        ? `Filter models (${activeFilterCount} active)`
+        : 'Filter by category or status';
+    const filterButtonHtml = hasFilterOptions
+        ? `<button type="button"
+                class="${filterBtnClasses}"
+                data-action="toggle-filter-menu"
+                aria-expanded="${filterMenuOpen ? 'true' : 'false'}"
+                aria-label="${escapeHtml(filterTooltip)}"
+                data-tooltip="${escapeHtml(filterTooltip)}">${renderFilterButtonInnerHtml(activeFilterCount)}</button>`
+        : '';
+    const filtersPanelHtml = renderPopoverFilterPanelHtml({
         categoryFilters,
-        activeCategory: category,
+        selectedCategories,
         statusCounts,
         activeStatus: status,
+        totalCount,
+        isOpen: filterMenuOpen,
     });
     const rowsHtml = renderNodeModelRowsHtml(filteredItems, { totalCount });
+    const expandLabel = getExpandButtonLabel(isExpanded, filteredItems.length);
+    const expandTooltip = isExpanded ? 'Collapse list' : 'Expand list to fit screen';
 
     return `
         <div class="mr-node-popover-header">
@@ -499,6 +689,7 @@ export function renderNodeModelPopoverHtml({
                     aria-label="Clear search"
                     data-tooltip="Clear search"${query ? '' : ' hidden'}>${getSvgIcon('x')}</button>
             </div>
+            ${filterButtonHtml}
             <button type="button"
                 class="mr-node-popover-sort-btn${sortMode !== 'default' ? ' is-active' : ''}"
                 data-action="toggle-sort"
@@ -512,10 +703,18 @@ export function renderNodeModelPopoverHtml({
             <button type="button" class="mr-node-popover-close-btn" data-action="close"
                 aria-label="Close" data-tooltip="Close">${getSvgIcon('x')}</button>
         </div>
-        ${filtersHtml}
+        ${filtersPanelHtml}
         <div class="mr-node-popover-body">
             ${rowsHtml}
         </div>
+        <button type="button"
+            class="mr-node-popover-expand-btn${isExpanded ? ' is-expanded' : ''}"
+            data-action="toggle-expand"
+            aria-expanded="${isExpanded ? 'true' : 'false'}"
+            data-tooltip="${escapeHtml(expandTooltip)}"${canExpand ? '' : ' hidden'}>
+            <span class="mr-node-popover-expand-icon" aria-hidden="true">${getSvgIcon('chevronDown')}</span>
+            <span class="mr-node-popover-expand-label">${escapeHtml(expandLabel)}</span>
+        </button>
         <div class="mr-node-popover-footer">
             <button type="button" class="mr-node-popover-open-btn" data-action="open-resolver">
                 <span class="mr-node-popover-open-icon" aria-hidden="true">${getSvgIcon('modelResolver')}</span>
@@ -558,6 +757,7 @@ export class NodeModelPopover {
         anchorElement = null,
         point = null,
         owner = null,
+        initialExpanded = null,
     } = {}) {
         this.node = node;
         this.models = models || [];
@@ -569,8 +769,16 @@ export class NodeModelPopover {
         this.element = null;
         this.searchQuery = '';
         this.sortMode = 'default';
-        this.categoryFilter = 'all';
+        this.selectedCategories = new Set();
         this.statusFilter = 'all';
+        this.isFilterMenuOpen = false;
+        this.wantsExpanded = typeof initialExpanded === 'boolean'
+            ? initialExpanded
+            : safeStorage.getItem(NODE_POPOVER_EXPANDED_STORAGE_KEY, '0') === '1';
+        this.isExpanded = false;
+        this.originalTop = null;
+        this._categoryFilters = getPopoverCategoryFilters(this.models, this.formatCategory);
+        this._statusCounts = getPopoverStatusCounts(this.models);
         this._boundPointerDown = null;
         this._boundKeyDown = null;
         this._boundClose = null;
@@ -578,6 +786,16 @@ export class NodeModelPopover {
 
     getDialogRef() {
         return this.owner?.dialog || (typeof window !== 'undefined' ? window.ModelResolverDialog : null);
+    }
+
+    getFilteredItems() {
+        return filterAndSortPopoverModels(this.models, {
+            query: this.searchQuery,
+            sort: this.sortMode,
+            categories: this.selectedCategories,
+            status: this.statusFilter,
+            formatCategory: this.formatCategory,
+        });
     }
 
     open() {
@@ -597,8 +815,11 @@ export class NodeModelPopover {
             formatCategory: this.formatCategory,
             query: this.searchQuery,
             sort: this.sortMode,
-            category: this.categoryFilter,
+            categories: this.selectedCategories,
             status: this.statusFilter,
+            filterMenuOpen: this.isFilterMenuOpen,
+            isExpanded: false,
+            canExpand: false,
         });
 
         container.style.position = 'fixed';
@@ -612,12 +833,13 @@ export class NodeModelPopover {
 
         // Lock the rendered width so live filtering does not shift header controls horizontally.
         if (container.offsetWidth > 0) {
-            const lockedWidth = Math.min(480, Math.max(340, Math.ceil(container.offsetWidth)));
+            const lockedWidth = Math.min(480, Math.max(360, Math.ceil(container.offsetWidth)));
             container.style.width = `${lockedWidth}px`;
         }
 
         this.bindEvents();
         this.position();
+        this.updateLayout();
 
         container.style.visibility = 'visible';
         container.style.opacity = '1';
@@ -633,19 +855,164 @@ export class NodeModelPopover {
         }
     }
 
+    updateFilterControlsUi() {
+        if (!this.element) return;
+
+        const hasCategories = this._categoryFilters.length > 1;
+        const hasMixedStatus = this._statusCounts.hasMixed;
+        const activeFilterCount = getActiveFilterCount(this.selectedCategories, this.statusFilter, {
+            hasCategories,
+            hasMixedStatus,
+        });
+
+        const filterBtn = this.element.querySelector?.('.mr-node-popover-filter-btn');
+        if (filterBtn) {
+            const tooltip = activeFilterCount > 0
+                ? `Filter models (${activeFilterCount} active)`
+                : 'Filter by category or status';
+            filterBtn.classList?.toggle('is-open', this.isFilterMenuOpen);
+            filterBtn.classList?.toggle('is-active', activeFilterCount > 0);
+            filterBtn.setAttribute('aria-expanded', this.isFilterMenuOpen ? 'true' : 'false');
+            filterBtn.setAttribute('aria-label', tooltip);
+            filterBtn.setAttribute('data-tooltip', tooltip);
+            filterBtn.innerHTML = renderFilterButtonInnerHtml(activeFilterCount);
+        }
+
+        const filterPanel = this.element.querySelector?.('.mr-node-popover-filter-panel');
+        if (filterPanel) {
+            filterPanel.hidden = !this.isFilterMenuOpen;
+        }
+
+        const resetBtn = this.element.querySelector?.('.mr-node-popover-filter-reset');
+        if (resetBtn) {
+            resetBtn.hidden = this.selectedCategories.size === 0;
+        }
+
+        const optionButtons = this.element.querySelectorAll?.('.mr-node-popover-filter-option');
+        if (optionButtons) {
+            optionButtons.forEach((btn) => {
+                let checked = false;
+                if (btn.dataset.action === 'clear-categories') {
+                    checked = this.selectedCategories.size === 0;
+                } else if (btn.dataset.action === 'toggle-category') {
+                    checked = this.selectedCategories.has(btn.dataset.category || '');
+                }
+                btn.classList?.toggle('is-checked', checked);
+                btn.setAttribute('aria-checked', checked ? 'true' : 'false');
+            });
+        }
+
+        const filterChips = this.element.querySelectorAll?.('.mr-node-popover-filter-chip');
+        if (filterChips) {
+            filterChips.forEach((chip) => {
+                if (chip.dataset.action === 'filter-status') {
+                    const isActive = (chip.dataset.status || 'all') === this.statusFilter;
+                    chip.classList?.toggle('is-active', isActive);
+                    chip.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+                }
+            });
+        }
+    }
+
+    updateLayout(filteredCount = null) {
+        if (!this.element) return;
+
+        const bodyEl = this.element.querySelector?.('.mr-node-popover-body');
+        const expandBtn = this.element.querySelector?.('.mr-node-popover-expand-btn');
+        if (!bodyEl || !expandBtn) return;
+
+        const visibleCount = typeof filteredCount === 'number'
+            ? filteredCount
+            : this.getFilteredItems().length;
+        const headerEl = this.element.querySelector?.('.mr-node-popover-header');
+        const filterPanel = this.element.querySelector?.('.mr-node-popover-filter-panel');
+        const footerEl = this.element.querySelector?.('.mr-node-popover-footer');
+
+        const borderHeight = 2;
+        const headerHeight = headerEl?.offsetHeight || 42;
+        const filterPanelHeight = (filterPanel && !filterPanel.hidden)
+            ? (filterPanel.offsetHeight || 0)
+            : 0;
+        const footerHeight = footerEl?.offsetHeight || 42;
+        const hasExpandBar = !expandBtn.hidden && expandBtn.offsetHeight > 0;
+        const expandBarHeight = hasExpandBar ? expandBtn.offsetHeight : NODE_POPOVER_EXPAND_BAR_HEIGHT;
+        const overheadHeight = borderHeight + headerHeight + filterPanelHeight + footerHeight + (hasExpandBar ? expandBarHeight : 0);
+        const contentHeight = bodyEl.scrollHeight > 0
+            ? bodyEl.scrollHeight
+            : (visibleCount > 0 ? visibleCount * NODE_POPOVER_ESTIMATED_ROW_HEIGHT : 56);
+        const viewportHeight = (typeof window !== 'undefined' && window.innerHeight > 0)
+            ? window.innerHeight
+            : 900;
+        const baseTop = this.originalTop !== null ? this.originalTop : NODE_POPOVER_VIEWPORT_MARGIN;
+
+        const layout = computePopoverLayout({
+            viewportHeight,
+            originalTop: baseTop,
+            overheadHeight,
+            contentHeight,
+            wantsExpanded: this.wantsExpanded,
+            expandBarHeight,
+            hasExpandBar,
+        });
+
+        this.isExpanded = layout.isExpanded;
+        expandBtn.hidden = !layout.canExpand;
+        expandBtn.classList?.toggle('is-expanded', layout.isExpanded);
+        expandBtn.setAttribute('aria-expanded', layout.isExpanded ? 'true' : 'false');
+        const expandTooltip = layout.isExpanded ? 'Collapse list' : 'Expand list to fit screen';
+        expandBtn.setAttribute('data-tooltip', expandTooltip);
+        const labelEl = expandBtn.querySelector?.('.mr-node-popover-expand-label');
+        const labelText = getExpandButtonLabel(layout.isExpanded, visibleCount);
+        if (labelEl) {
+            labelEl.textContent = labelText;
+        }
+
+        bodyEl.style.maxHeight = `${layout.bodyMaxHeight}px`;
+        this.element.style.maxHeight = layout.isExpanded ? `${layout.totalHeight}px` : '';
+        if (this.originalTop !== null) {
+            this.element.style.top = `${layout.top}px`;
+        }
+    }
+
+    toggleExpand() {
+        this.wantsExpanded = !this.isExpanded;
+        safeStorage.setItem(NODE_POPOVER_EXPANDED_STORAGE_KEY, this.wantsExpanded ? '1' : '0');
+        this.getDialogRef()?.hideTooltip?.();
+        this.updateLayout();
+    }
+
+    toggleFilterMenu() {
+        this.isFilterMenuOpen = !this.isFilterMenuOpen;
+        this.getDialogRef()?.hideTooltip?.();
+        this.updateFilterControlsUi();
+        this.updateLayout();
+    }
+
+    toggleCategory(categoryKey) {
+        const normalized = String(categoryKey || '').trim().toLowerCase();
+        if (!normalized || normalized === 'all') {
+            this.selectedCategories.clear();
+        } else if (this.selectedCategories.has(normalized)) {
+            this.selectedCategories.delete(normalized);
+        } else {
+            this.selectedCategories.add(normalized);
+            if (
+                this._categoryFilters.length > 0
+                && this.selectedCategories.size >= this._categoryFilters.length
+            ) {
+                this.selectedCategories.clear();
+            }
+        }
+        this.updateView();
+    }
+
     updateView() {
         if (!this.element) return;
 
         const dialog = this.getDialogRef();
         dialog?.hideTooltip?.();
 
-        const filteredItems = filterAndSortPopoverModels(this.models, {
-            query: this.searchQuery,
-            sort: this.sortMode,
-            category: this.categoryFilter,
-            status: this.statusFilter,
-            formatCategory: this.formatCategory,
-        });
+        const filteredItems = this.getFilteredItems();
 
         const bodyEl = this.element.querySelector?.('.mr-node-popover-body');
         if (bodyEl) {
@@ -682,25 +1049,13 @@ export class NodeModelPopover {
             sortBtn.innerHTML = renderSortButtonInnerHtml(this.sortMode);
         }
 
-        const filterChips = this.element.querySelectorAll?.('.mr-node-popover-filter-chip');
-        if (filterChips) {
-            filterChips.forEach((chip) => {
-                if (chip.dataset.action === 'filter-category') {
-                    const isActive = (chip.dataset.category || 'all') === this.categoryFilter;
-                    chip.classList?.toggle('is-active', isActive);
-                    chip.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-                } else if (chip.dataset.action === 'filter-status') {
-                    const isActive = (chip.dataset.status || 'all') === this.statusFilter;
-                    chip.classList?.toggle('is-active', isActive);
-                    chip.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-                }
-            });
-        }
+        this.updateFilterControlsUi();
+        this.updateLayout(filteredItems.length);
     }
 
     resetFilters({ focusSearch = false } = {}) {
         this.searchQuery = '';
-        this.categoryFilter = 'all';
+        this.selectedCategories.clear();
         this.statusFilter = 'all';
         const searchInput = this.element?.querySelector?.('.mr-node-popover-search-input');
         if (searchInput) {
@@ -782,11 +1137,18 @@ export class NodeModelPopover {
                 return;
             }
 
-            if (action === 'filter-category') {
-                const nextCategory = btn.dataset.category || 'all';
-                this.categoryFilter = (nextCategory === this.categoryFilter && nextCategory !== 'all')
-                    ? 'all'
-                    : nextCategory;
+            if (action === 'toggle-filter-menu') {
+                this.toggleFilterMenu();
+                return;
+            }
+
+            if (action === 'toggle-category') {
+                this.toggleCategory(btn.dataset.category);
+                return;
+            }
+
+            if (action === 'clear-categories') {
+                this.selectedCategories.clear();
                 this.updateView();
                 return;
             }
@@ -797,6 +1159,11 @@ export class NodeModelPopover {
                     ? 'all'
                     : nextStatus;
                 this.updateView();
+                return;
+            }
+
+            if (action === 'toggle-expand') {
+                this.toggleExpand();
                 return;
             }
 
@@ -824,6 +1191,14 @@ export class NodeModelPopover {
 
         this._boundKeyDown = (event) => {
             if (event.key === 'Escape') {
+                if (this.isFilterMenuOpen) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    this.isFilterMenuOpen = false;
+                    this.updateFilterControlsUi();
+                    this.updateLayout();
+                    return;
+                }
                 const activeSearchInput = this.element?.querySelector?.('.mr-node-popover-search-input');
                 if (this.searchQuery && activeSearchInput && event.target === activeSearchInput) {
                     event.preventDefault();
@@ -866,7 +1241,7 @@ export class NodeModelPopover {
     position() {
         if (!this.element) return;
 
-        const margin = 10;
+        const margin = NODE_POPOVER_VIEWPORT_MARGIN;
         const popoverWidth = this.element.offsetWidth || 380;
         const popoverHeight = this.element.offsetHeight || 160;
 
@@ -903,8 +1278,9 @@ export class NodeModelPopover {
             left = margin;
         }
 
+        this.originalTop = Math.round(top);
         this.element.style.left = `${Math.round(left)}px`;
-        this.element.style.top = `${Math.round(top)}px`;
+        this.element.style.top = `${this.originalTop}px`;
     }
 
     close() {

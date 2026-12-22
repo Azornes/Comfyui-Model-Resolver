@@ -3,6 +3,8 @@ import test from 'node:test';
 import { Window } from 'happy-dom';
 
 import {
+  NODE_POPOVER_EXPANDED_STORAGE_KEY,
+  computePopoverLayout,
   filterAndSortPopoverModels,
   formatPopoverCountLabel,
   getCategoryColorKey,
@@ -13,9 +15,12 @@ import {
   renderNodeModelPopoverHtml,
   NodeModelPopover,
 } from '../web/resolver/node_popover.js';
+import { safeStorage } from '../web/resolver/utils/html_utils.js';
 
-function withHappyDom(run) {
+function withHappyDom(run, { innerHeight = 900, innerWidth = 1280 } = {}) {
   const dom = new Window({ url: 'http://localhost/' });
+  dom.innerHeight = innerHeight;
+  dom.innerWidth = innerWidth;
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
   const prevEvent = globalThis.Event;
@@ -29,9 +34,11 @@ function withHappyDom(run) {
   globalThis.MouseEvent = dom.MouseEvent;
 
   try {
+    safeStorage.removeItem(NODE_POPOVER_EXPANDED_STORAGE_KEY);
     return run(dom);
   } finally {
     NodeModelPopover.closeActive();
+    safeStorage.removeItem(NODE_POPOVER_EXPANDED_STORAGE_KEY);
     globalThis.window = prevWindow;
     globalThis.document = prevDocument;
     globalThis.Event = prevEvent;
@@ -101,7 +108,70 @@ test('getNextSortMode and formatPopoverCountLabel handle all states cleanly', ()
   assert.deepEqual(formatPopoverCountLabel(3, 15), { text: '3/15', tooltip: '3 of 15 models' });
 });
 
-test('filterAndSortPopoverModels supports multi-token search, natural sorting, category/status filters, and preserves original index', () => {
+test('computePopoverLayout expands to full viewport height, shifts top upward, and respects overhead', () => {
+  const shortList = computePopoverLayout({
+    viewportHeight: 900,
+    originalTop: 200,
+    overheadHeight: 86,
+    contentHeight: 230,
+    wantsExpanded: true,
+  });
+  assert.equal(shortList.canExpand, false);
+  assert.equal(shortList.isExpanded, false);
+  assert.equal(shortList.top, 200);
+
+  const collapsedLong = computePopoverLayout({
+    viewportHeight: 900,
+    originalTop: 300,
+    overheadHeight: 86,
+    contentHeight: 920,
+    wantsExpanded: false,
+  });
+  assert.equal(collapsedLong.canExpand, true);
+  assert.equal(collapsedLong.isExpanded, false);
+  assert.equal(collapsedLong.bodyMaxHeight, 360);
+  assert.equal(collapsedLong.top, 300);
+
+  const expandedLong = computePopoverLayout({
+    viewportHeight: 900,
+    originalTop: 300,
+    overheadHeight: 86,
+    contentHeight: 920,
+    wantsExpanded: true,
+    hasExpandBar: false,
+  });
+  assert.equal(expandedLong.canExpand, true);
+  assert.equal(expandedLong.isExpanded, true);
+  assert.equal(expandedLong.totalHeight, 880);
+  assert.equal(expandedLong.bodyMaxHeight, 766);
+  assert.equal(expandedLong.top, 10);
+
+  // When an open filter panel increases overhead, body height shrinks to stay inside viewport
+  const expandedWithFilters = computePopoverLayout({
+    viewportHeight: 900,
+    originalTop: 10,
+    overheadHeight: 226,
+    contentHeight: 920,
+    wantsExpanded: true,
+    hasExpandBar: true,
+  });
+  assert.equal(expandedWithFilters.isExpanded, true);
+  assert.equal(expandedWithFilters.totalHeight, 880);
+  assert.equal(expandedWithFilters.bodyMaxHeight, 654);
+
+  // Tiny viewport where expanding would not add meaningful room hides the expand bar
+  const tinyViewport = computePopoverLayout({
+    viewportHeight: 470,
+    originalTop: 10,
+    overheadHeight: 86,
+    contentHeight: 920,
+    wantsExpanded: true,
+  });
+  assert.equal(tinyViewport.canExpand, false);
+  assert.equal(tinyViewport.isExpanded, false);
+});
+
+test('filterAndSortPopoverModels supports multi-token search, natural sorting, multi-select categories, and preserves original index', () => {
   const models = [
     { original_path: 'Anime\\lora_10.safetensors', category: 'loras', widget_name: 'lora_a', exists: true },
     { original_path: 'Style\\lora_2.safetensors', category: 'loras', widget_name: 'lora_b', exists: false },
@@ -135,10 +205,13 @@ test('filterAndSortPopoverModels supports multi-token search, natural sorting, c
   const byCategory = filterAndSortPopoverModels(models, { category: 'loras' });
   assert.deepEqual(byCategory.map(item => item.index), [0, 1]);
 
+  const byMultipleCategories = filterAndSortPopoverModels(models, { categories: new Set(['loras', 'vae']) });
+  assert.deepEqual(byMultipleCategories.map(item => item.index), [0, 1, 3]);
+
   const byMissing = filterAndSortPopoverModels(models, { status: 'missing' });
   assert.deepEqual(byMissing.map(item => item.index), [1]);
 
-  const byLocalLoras = filterAndSortPopoverModels(models, { category: 'loras', status: 'local' });
+  const byLocalLoras = filterAndSortPopoverModels(models, { categories: ['loras'], status: 'local' });
   assert.deepEqual(byLocalLoras.map(item => item.index), [0]);
 
   assert.deepEqual(
@@ -157,12 +230,13 @@ test('renderNodeModelPopoverHtml replaces node title with search/sort header and
   assert.doesNotMatch(html, /mr-node-popover-title/);
   assert.match(html, /mr-node-popover-search-input[^>]*disabled/);
   assert.match(html, /mr-node-popover-sort-btn[^>]*disabled/);
+  assert.doesNotMatch(html, /data-action="toggle-filter-menu"/);
   assert.match(html, /aria-label="0 models"/);
   assert.match(html, /No models detected on this node/);
   assert.match(html, /Open Model Resolver/);
 });
 
-test('renderNodeModelPopoverHtml hides filter strip for homogeneous local nodes and shows it for mixed nodes', () => {
+test('renderNodeModelPopoverHtml hides filter controls for homogeneous local nodes and uses collapsible filter panel for mixed nodes', () => {
   const singleCatHtml = renderNodeModelPopoverHtml({
     node: { title: 'Lora Loader (LoraManager)', type: 'LoraLoader' },
     models: [
@@ -172,7 +246,8 @@ test('renderNodeModelPopoverHtml hides filter strip for homogeneous local nodes 
   });
 
   assert.doesNotMatch(singleCatHtml, /Lora Loader \(LoraManager\)/);
-  assert.doesNotMatch(singleCatHtml, /mr-node-popover-filters/);
+  assert.doesNotMatch(singleCatHtml, /data-action="toggle-filter-menu"/);
+  assert.doesNotMatch(singleCatHtml, /mr-node-popover-filter-panel/);
   assert.match(singleCatHtml, /mr-node-popover-search-input/);
   assert.match(singleCatHtml, /data-action="toggle-sort"/);
   assert.match(singleCatHtml, /aria-label="2 models"/);
@@ -188,10 +263,11 @@ test('renderNodeModelPopoverHtml hides filter strip for homogeneous local nodes 
   });
 
   assert.doesNotMatch(mixedHtml, /LoRA Stacker/);
-  assert.match(mixedHtml, /mr-node-popover-filters/);
-  assert.match(mixedHtml, /data-action="filter-category" data-category="checkpoints"/);
-  assert.match(mixedHtml, /data-action="filter-category" data-category="loras"/);
-  assert.match(mixedHtml, /data-action="filter-category" data-category="vae"/);
+  assert.match(mixedHtml, /data-action="toggle-filter-menu"/);
+  assert.match(mixedHtml, /mr-node-popover-filter-panel[^>]*hidden/);
+  assert.match(mixedHtml, /data-action="toggle-category"[\s\S]*?data-category="checkpoints"/);
+  assert.match(mixedHtml, /data-action="toggle-category"[\s\S]*?data-category="loras"/);
+  assert.match(mixedHtml, /data-action="toggle-category"[\s\S]*?data-category="vae"/);
   assert.match(mixedHtml, /data-action="filter-status" data-status="local"/);
   assert.match(mixedHtml, /data-action="filter-status" data-status="missing"/);
   assert.match(mixedHtml, /aria-label="4 models"/);
@@ -202,7 +278,24 @@ test('renderNodeModelPopoverHtml hides filter strip for homogeneous local nodes 
   assert.match(mixedHtml, /data-action="search"/);
   assert.match(mixedHtml, /data-action="info"/);
   assert.match(mixedHtml, /data-action="folder"/);
+  assert.match(mixedHtml, /data-action="toggle-expand"/);
   assert.match(mixedHtml, /data-action="open-resolver"/);
+});
+
+test('renderNodeModelPopoverHtml shows active filter badge count when filter menu has active categories', () => {
+  const html = renderNodeModelPopoverHtml({
+    models: [
+      { original_path: 'a.safetensors', category: 'loras', exists: true },
+      { original_path: 'b.safetensors', category: 'checkpoints', exists: true },
+      { original_path: 'c.safetensors', category: 'vae', exists: true },
+    ],
+    categories: ['loras', 'vae'],
+    filterMenuOpen: true,
+  });
+
+  assert.match(html, /mr-node-popover-filter-badge">2</);
+  assert.doesNotMatch(html, /mr-node-popover-filter-panel[^>]*hidden/);
+  assert.match(html, /aria-expanded="true"/);
 });
 
 test('renderNodeModelPopoverHtml shows Clear filters button when query filters out every model', () => {
@@ -256,12 +349,13 @@ test('NodeModelPopover bindEvents stops propagation on pointerdown, mousedown, a
   });
 });
 
-test('NodeModelPopover live search, sorting, filtering, Escape handling, and row actions work end-to-end', () => {
+test('NodeModelPopover live search, sorting, multi-select filter menu, Escape precedence, and row actions work end-to-end', () => {
   withHappyDom(() => {
     const models = [
       { original_path: 'z_lora_10.safetensors', category: 'loras', exists: true },
       { original_path: 'a_lora_2.safetensors', category: 'loras', exists: true },
       { original_path: 'm_ckpt.safetensors', category: 'checkpoints', exists: false },
+      { original_path: 'b_vae.safetensors', category: 'vae', exists: true },
     ];
     const shownInResolver = [];
     const tooltipEvents = { hidden: 0, bound: 0 };
@@ -289,6 +383,8 @@ test('NodeModelPopover live search, sorting, filtering, Escape handling, and row
     const searchInput = popover.element.querySelector('.mr-node-popover-search-input');
     const sortBtn = popover.element.querySelector('.mr-node-popover-sort-btn');
     const clearBtn = popover.element.querySelector('.mr-node-popover-search-clear');
+    const filterBtn = popover.element.querySelector('[data-action="toggle-filter-menu"]');
+    const filterPanel = popover.element.querySelector('.mr-node-popover-filter-panel');
     const countEl = popover.element.querySelector('.mr-node-popover-count');
     const getVisibleNames = () => Array.from(
       popover.element.querySelectorAll('.mr-node-popover-model-name'),
@@ -296,7 +392,13 @@ test('NodeModelPopover live search, sorting, filtering, Escape handling, and row
 
     assert.equal(globalThis.document.activeElement, searchInput);
     assert.equal(clearBtn.hidden, true);
-    assert.deepEqual(getVisibleNames(), ['z_lora_10.safetensors', 'a_lora_2.safetensors', 'm_ckpt.safetensors']);
+    assert.equal(filterPanel.hidden, true);
+    assert.deepEqual(getVisibleNames(), [
+      'z_lora_10.safetensors',
+      'a_lora_2.safetensors',
+      'm_ckpt.safetensors',
+      'b_vae.safetensors',
+    ]);
 
     // Keystrokes inside search input do not bubble out to LiteGraph shortcuts
     let bubbledKeydown = false;
@@ -310,38 +412,68 @@ test('NodeModelPopover live search, sorting, filtering, Escape handling, and row
     sortBtn.click();
     assert.equal(sortBtn.dataset.sort, 'name-asc');
     assert.equal(sortBtn.classList.contains('is-active'), true);
-    assert.deepEqual(getVisibleNames(), ['a_lora_2.safetensors', 'm_ckpt.safetensors', 'z_lora_10.safetensors']);
+    assert.deepEqual(getVisibleNames(), [
+      'a_lora_2.safetensors',
+      'b_vae.safetensors',
+      'm_ckpt.safetensors',
+      'z_lora_10.safetensors',
+    ]);
 
     sortBtn.click();
     assert.equal(sortBtn.dataset.sort, 'name-desc');
-    assert.deepEqual(getVisibleNames(), ['z_lora_10.safetensors', 'm_ckpt.safetensors', 'a_lora_2.safetensors']);
 
     // Live filter keeps sort order and updates count badge + clear button
     searchInput.value = 'lora';
     searchInput.dispatchEvent(new globalThis.Event('input', { bubbles: true }));
     assert.equal(clearBtn.hidden, false);
-    assert.equal(countEl.textContent, '2/3');
+    assert.equal(countEl.textContent, '2/4');
     assert.deepEqual(getVisibleNames(), ['z_lora_10.safetensors', 'a_lora_2.safetensors']);
 
-    // Empty search result shows Clear filters button
-    searchInput.value = 'nonexistent';
-    searchInput.dispatchEvent(new globalThis.Event('input', { bubbles: true }));
-    assert.equal(countEl.textContent, '0/3');
-    assert.ok(popover.element.querySelector('[data-action="clear-filters"]'));
+    // Open collapsible filter panel -> first Escape closes filter panel before clearing search
+    filterBtn.click();
+    assert.equal(filterPanel.hidden, false);
+    assert.equal(filterBtn.getAttribute('aria-expanded'), 'true');
+    searchInput.dispatchEvent(new globalThis.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(filterPanel.hidden, true);
+    assert.equal(searchInput.value, 'lora');
+    assert.equal(NodeModelPopover.activeInstance, popover);
 
-    // First Escape while search has text clears the query instead of closing the popover
+    // Second Escape clears the search query
     searchInput.dispatchEvent(new globalThis.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     assert.equal(NodeModelPopover.activeInstance, popover);
     assert.equal(searchInput.value, '');
-    assert.equal(countEl.textContent, '3');
+    assert.equal(countEl.textContent, '4');
 
-    // Category filter toggles on and back off
-    const lorasChip = popover.element.querySelector('[data-action="filter-category"][data-category="loras"]');
-    lorasChip.click();
-    assert.equal(countEl.textContent, '2/3');
-    assert.equal(lorasChip.classList.contains('is-active'), true);
-    lorasChip.click();
-    assert.equal(countEl.textContent, '3');
+    // Multi-select category filtering inside the opened filter menu
+    filterBtn.click();
+    const lorasOption = popover.element.querySelector('[data-action="toggle-category"][data-category="loras"]');
+    const vaeOption = popover.element.querySelector('[data-action="toggle-category"][data-category="vae"]');
+    const ckptOption = popover.element.querySelector('[data-action="toggle-category"][data-category="checkpoints"]');
+    const allOption = popover.element.querySelector('[data-action="clear-categories"].mr-node-popover-filter-option');
+
+    lorasOption.click();
+    assert.equal(countEl.textContent, '2/4');
+    assert.equal(lorasOption.getAttribute('aria-checked'), 'true');
+    assert.equal(allOption.getAttribute('aria-checked'), 'false');
+    assert.equal(filterBtn.querySelector('.mr-node-popover-filter-badge')?.textContent, '1');
+
+    vaeOption.click();
+    assert.equal(countEl.textContent, '3/4');
+    assert.equal(filterBtn.querySelector('.mr-node-popover-filter-badge')?.textContent, '2');
+
+    // Selecting the final remaining category normalizes back to "All"
+    ckptOption.click();
+    assert.equal(countEl.textContent, '4');
+    assert.equal(allOption.getAttribute('aria-checked'), 'true');
+    assert.equal(filterBtn.querySelector('.mr-node-popover-filter-badge'), null);
+
+    // Status filter narrows to missing only
+    const missingChip = popover.element.querySelector('[data-action="filter-status"][data-status="missing"]');
+    missingChip.click();
+    assert.equal(countEl.textContent, '1/4');
+    assert.deepEqual(getVisibleNames(), ['m_ckpt.safetensors']);
+    missingChip.click();
+    assert.equal(countEl.textContent, '4');
 
     // Clicking action button on sorted row resolves to the original model reference
     sortBtn.click(); // name-desc -> default
@@ -354,6 +486,65 @@ test('NodeModelPopover live search, sorting, filtering, Escape handling, and row
     assert.ok(tooltipEvents.hidden > 0);
     assert.ok(tooltipEvents.bound > 1);
   });
+});
+
+test('NodeModelPopover expands to full viewport height, persists state, and auto-collapses when filtered list fits', () => {
+  withHappyDom(() => {
+    const models = Array.from({ length: 20 }, (_, i) => ({
+      original_path: `lora_${String(i + 1).padStart(2, '0')}.safetensors`,
+      category: 'loras',
+      exists: true,
+    }));
+
+    const popover = NodeModelPopover.toggle({
+      node: { id: 100 },
+      models,
+      point: { x: 120, y: 380 },
+    });
+
+    const expandBtn = popover.element.querySelector('.mr-node-popover-expand-btn');
+    const bodyEl = popover.element.querySelector('.mr-node-popover-body');
+    const searchInput = popover.element.querySelector('.mr-node-popover-search-input');
+
+    assert.equal(expandBtn.hidden, false);
+    assert.equal(popover.isExpanded, false);
+    assert.equal(expandBtn.querySelector('.mr-node-popover-expand-label').textContent, 'Show All (20)');
+    const initialTop = popover.originalTop;
+
+    // Expand to fill visible viewport, shifting top upward so bottom stays inside margin
+    expandBtn.click();
+    assert.equal(popover.isExpanded, true);
+    assert.equal(expandBtn.querySelector('.mr-node-popover-expand-label').textContent, 'Show Less');
+    assert.equal(safeStorage.getItem(NODE_POPOVER_EXPANDED_STORAGE_KEY), '1');
+    assert.ok(parseInt(bodyEl.style.maxHeight, 10) > 600);
+    assert.ok(parseInt(popover.element.style.top, 10) < initialTop);
+
+    // Filtering down to 2 models auto-hides the expand bar and collapses cleanly
+    searchInput.value = 'lora_01';
+    searchInput.dispatchEvent(new globalThis.Event('input', { bubbles: true }));
+    assert.equal(expandBtn.hidden, true);
+    assert.equal(popover.isExpanded, false);
+
+    // Clearing search restores expansion because user preference is still expanded
+    searchInput.value = '';
+    searchInput.dispatchEvent(new globalThis.Event('input', { bubbles: true }));
+    assert.equal(expandBtn.hidden, false);
+    assert.equal(popover.isExpanded, true);
+
+    // Opening another long node honors persisted Show All preference
+    const secondPopover = NodeModelPopover.toggle({
+      node: { id: 101 },
+      models,
+      point: { x: 120, y: 380 },
+    });
+    assert.equal(secondPopover.isExpanded, true);
+
+    // Show Less collapses and persists collapsed preference
+    secondPopover.element.querySelector('.mr-node-popover-expand-btn').click();
+    assert.equal(secondPopover.isExpanded, false);
+    assert.equal(safeStorage.getItem(NODE_POPOVER_EXPANDED_STORAGE_KEY), '0');
+    assert.equal(parseInt(secondPopover.element.style.top, 10), secondPopover.originalTop);
+  }, { innerHeight: 900 });
 });
 
 test('NodeModelPopover Escape closes immediately when search query is empty', () => {
