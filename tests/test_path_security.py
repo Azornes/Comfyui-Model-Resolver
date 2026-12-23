@@ -334,9 +334,11 @@ class PathSecurityTests(unittest.TestCase):
         mock_aria2.assert_called_once()
 
     def test_aria2_cannot_follow_an_unvalidated_redirect_after_preflight(self):
+        header = b'{"__metadata__":{}}'
+        payload = len(header).to_bytes(8, "little") + header + b"model"
         with tempfile.TemporaryDirectory() as temp_dir:
             destination = os.path.join(temp_dir, "model.safetensors")
-            Path(destination).write_bytes(b"model")
+            Path(destination).write_bytes(payload)
             with patch(
                 "core.download.api.context.load_settings",
                 return_value={"download_backend": "aria2"},
@@ -355,8 +357,8 @@ class PathSecurityTests(unittest.TestCase):
                 "core.download.api.context._aria2_tell_status",
                 return_value={
                     "status": "complete",
-                    "completedLength": "5",
-                    "totalLength": "5",
+                    "completedLength": str(len(payload)),
+                    "totalLength": str(len(payload)),
                 },
             ), patch(
                 "core.download.api.context.write_model_resolver_metadata",

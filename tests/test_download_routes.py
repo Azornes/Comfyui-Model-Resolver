@@ -148,8 +148,11 @@ async def test_download_route_builds_metadata_headers_and_target_path():
     assert body["success"] is True
     assert body["download_id"] == "download-1"
     assert body["category"] == "checkpoints"
-    assert body["directory"] == r"C:\models\character\pony"
-    assert body["path"] == r"C:\models\character\pony\model.safetensors"
+    import os
+
+    expected_dir = os.path.join(r"C:\models", "character", "pony")
+    assert body["directory"] == expected_dir
+    assert body["path"] == os.path.join(expected_dir, "model.safetensors")
     values["start_background_download"].assert_called_once()
     download_call = values["start_background_download"].call_args.kwargs
     assert "token=api-key" in download_call["url"]

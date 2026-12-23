@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from aiohttp import web
 
-from core.contracts import ModelMatch, ModelReference, WorkflowModelInventory
+from core.contracts import ModelMatch, ModelReference, ResolvedModel, WorkflowModelInventory
 from core.path_utils import HashCalculationCancelled, normalize_absolute_path
 from core.routes.context import RouteContext
 from core.routes.hashes import register_hash_routes
@@ -163,7 +163,7 @@ async def test_local_model_hashes_uses_model_path_and_returns_metadata():
     assert json.loads(response.text) == {"sha256": "a" * 64, "size": 123}
     values["get_local_model_hash_metadata"].assert_called_once_with(
         os.path.realpath(os.path.abspath(os.path.normpath(model_path))),
-        model={"path": model_path},
+        model=ResolvedModel(path=model_path),
     )
 
 
@@ -367,6 +367,7 @@ async def test_local_matches_by_hash_normalizes_and_enriches_results():
         category="checkpoints",
         max_matches=3,
         force_rescan=True,
+        expected_size=None,
     )
 
 
@@ -437,7 +438,7 @@ async def test_open_containing_folder_validates_request_and_path():
     normalizer.side_effect = lambda path: path
     values["is_path_in_configured_model_roots"].return_value = False
     response = await handler(_request({"path": "missing"}))
-    assert response.status == 404
+    assert response.status == 403
 
     with tempfile.TemporaryDirectory() as temp_dir:
         target = os.path.join(temp_dir, "model.safetensors")

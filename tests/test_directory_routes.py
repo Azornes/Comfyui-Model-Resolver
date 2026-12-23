@@ -121,22 +121,23 @@ async def test_directories_route_returns_only_configured_download_directories():
 
 @pytest.mark.asyncio
 async def test_root_directories_normalizes_ultralytics_paths_and_skips_yolo():
+    ultralytics_root = os.path.join(os.path.sep, "models", "ultralytics")
     handlers, values = _build_routes(
         get_enabled_download_categories=MagicMock(
             return_value=["ultralytics"]
         ),
         get_default_root_for_category=MagicMock(
-            return_value=r"C:\models\ultralytics"
+            return_value=ultralytics_root
         ),
     )
     folder_paths = MagicMock()
-    folder_paths.__file__ = r"C:\ComfyUI\folder_paths.py"
+    folder_paths.__file__ = os.path.join(os.path.sep, "ComfyUI", "folder_paths.py")
     folder_paths.folder_names_and_paths = {
         "ultralytics": (
             [
-                r"C:\models\ultralytics\bbox",
-                r"C:\models\ultralytics\segm",
-                r"C:\models\ultralytics\yolo",
+                os.path.join(ultralytics_root, "bbox"),
+                os.path.join(ultralytics_root, "segm"),
+                os.path.join(ultralytics_root, "yolo"),
             ],
             set(),
         )
@@ -151,7 +152,7 @@ async def test_root_directories_normalizes_ultralytics_paths_and_skips_yolo():
         ](_request())
 
     roots = json.loads(response.text)
-    assert roots["ultralytics"] == [r"C:\models\ultralytics"]
+    assert roots["ultralytics"] == [ultralytics_root]
     values["get_default_root_for_category"].assert_called_once_with(
         "ultralytics",
         {},

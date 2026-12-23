@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import contextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 # Set up mock server modules before importing the custom node
@@ -364,8 +365,12 @@ class SearchOrchestrationTests(unittest.IsolatedAsyncioTestCase):
             mock_request.json = AsyncMock(return_value=payload)
 
             self.mock_civarchive_hash.return_value = civarchive_result
+            fake_folder_paths = SimpleNamespace(
+                folder_names_and_paths={"checkpoints": ([temp_dir], {".safetensors"})},
+                get_folder_paths=lambda *_args, **_kwargs: [temp_dir],
+            )
             with patch.object(civitai_sources, "get_model_info_by_hash", return_value=None), \
-                 patch("folder_paths.get_folder_paths", return_value=[temp_dir]), \
+                 patch.dict(sys.modules, {"folder_paths": fake_folder_paths}), \
                  patch("requests.head", return_value=mock_response), \
                  without_top_level_core_imports():
                 response = await civitai_search_handler(mock_request)
@@ -413,13 +418,17 @@ class SearchOrchestrationTests(unittest.IsolatedAsyncioTestCase):
                 "description": "Fresh CivitAI version notes",
             }
 
+            fake_folder_paths = SimpleNamespace(
+                folder_names_and_paths={"checkpoints": ([temp_dir], {".safetensors"})},
+                get_folder_paths=lambda *_args, **_kwargs: [temp_dir],
+            )
             with (
                 patch.object(
                     civitai_sources,
                     "get_model_info_by_hash",
                     return_value=remote_result,
                 ),
-                patch("folder_paths.get_folder_paths", return_value=[temp_dir]),
+                patch.dict(sys.modules, {"folder_paths": fake_folder_paths}),
             ):
                 response = await civitai_search_handler(mock_request)
 
@@ -493,18 +502,11 @@ class SearchOrchestrationTests(unittest.IsolatedAsyncioTestCase):
             mock_request = MagicMock()
             mock_request.query = {"path": model_path}
 
-            with (
-                patch(
-                    "folder_paths.folder_names_and_paths",
-                    {"loras": ([temp_dir], {".safetensors"})},
-                    create=True,
-                ),
-                patch(
-                    "folder_paths.get_folder_paths",
-                    return_value=[temp_dir],
-                    create=True,
-                ),
-            ):
+            fake_folder_paths = SimpleNamespace(
+                folder_names_and_paths={"loras": ([temp_dir], {".safetensors"})},
+                get_folder_paths=lambda *_args, **_kwargs: [temp_dir],
+            )
+            with patch.dict(sys.modules, {"folder_paths": fake_folder_paths}):
                 response = await model_preview_handler(mock_request)
 
         self.assertIsInstance(response, web.FileResponse)
