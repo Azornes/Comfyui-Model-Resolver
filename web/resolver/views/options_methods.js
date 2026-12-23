@@ -809,6 +809,15 @@ export const optionsMethods = {
                                                 </div>
                                             </div>
                                         </div>
+                                        <label class="mr-options-toggle-row">
+                                            <div class="mr-options-toggle-copy">
+                                                <span class="mr-options-toggle-title">Use WebRouter fallback <span class="mr-tooltip-badge" data-tooltip="Last-resort web search without an API key, run after Brave. Sends the filename to WebRouter's keyless search providers (Nimble first). Results are still checked before Model Resolver offers them. Needs Python 3.11+ and: pip install webrouter==0.19.0">?</span></span>
+                                            </div>
+                                            <span class="mr-options-toggle-control">
+                                                <input id="mr-options-hf-use-webrouter-fallback" class="mr-options-switch-input" type="checkbox" ${tokens.hf_use_webrouter_fallback ? 'checked' : ''}>
+                                                <span class="mr-options-switch"></span>
+                                            </span>
+                                        </label>
                                     </div>
                                 </div>
                             </div>
@@ -1181,6 +1190,7 @@ export const optionsMethods = {
         const hfUseApiSearchInput = this.contentElement.querySelector('#mr-options-hf-use-api-search');
         const hfUseComfyOrgFallbackInput = this.contentElement.querySelector('#mr-options-hf-use-comfy-org-fallback');
         const hfUseBraveFallbackInput = this.contentElement.querySelector('#mr-options-hf-use-brave-fallback');
+        const hfUseWebRouterFallbackInput = this.contentElement.querySelector('#mr-options-hf-use-webrouter-fallback');
         const autoFillBaseModelInput = this.contentElement.querySelector('#mr-options-auto-fill-base-model');
         const autoFillSubfolderInput = this.contentElement.querySelector('#mr-options-auto-fill-subfolder');
         const autoRefreshComfyModelsInput = this.contentElement.querySelector('#mr-options-auto-refresh-comfy-models');
@@ -1344,6 +1354,7 @@ export const optionsMethods = {
             hfUseApiSearchInput,
             hfUseComfyOrgFallbackInput,
             hfUseBraveFallbackInput,
+            hfUseWebRouterFallbackInput,
             autoFillBaseModelInput,
             autoFillSubfolderInput,
             autoRefreshComfyModelsInput,
@@ -4564,6 +4575,7 @@ export const optionsMethods = {
                     hf_use_api_search: Boolean(hfUseApiSearchInput?.checked),
                     hf_use_comfy_org_fallback: Boolean(hfUseComfyOrgFallbackInput?.checked),
                     hf_use_brave_fallback: Boolean(hfUseBraveFallbackInput?.checked),
+                    hf_use_webrouter_fallback: Boolean(hfUseWebRouterFallbackInput?.checked),
                     auto_fill_base_model: Boolean(autoFillBaseModelInput?.checked),
                     auto_fill_subfolder: Boolean(autoFillSubfolderInput?.checked),
                     auto_refresh_comfy_models_after_apply: Boolean(autoRefreshComfyModelsInput?.checked),

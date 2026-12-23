@@ -1595,6 +1595,56 @@ class TestRefactoringTargets(unittest.IsolatedAsyncioTestCase):
         )
         search_huggingface_for_file.assert_called_once()
 
+    async def test_civitai_service_uses_webrouter_fallback_only_when_enabled(self):
+        for enabled in (False, True):
+            search_huggingface_for_file = MagicMock(return_value=None)
+            service = self._build_model_service_for_unit_test(
+                service_module="civitai_search_service",
+                service_class="CivitAISearchService",
+                extract_sha256_from_metadata=lambda value: value.get("sha256", ""),
+                get_filename_from_path=lambda value: str(value or ""),
+                normalize_category_to_model_type=lambda value: "Checkpoint",
+                normalize_sha256=lambda value: str(value or ""),
+                resolve_civarchive_by_hash=MagicMock(return_value=None),
+                search_huggingface_for_file=search_huggingface_for_file,
+                to_bool=lambda value, default=False: (
+                    default if value is None else bool(value)
+                ),
+            )
+            with tempfile.NamedTemporaryFile(
+                suffix=".safetensors", delete=False
+            ) as handle:
+                self.addCleanup(os.unlink, handle.name)
+            request = AsyncMock()
+            request.json.return_value = {
+                "filename": "model.safetensors",
+                "category": "checkpoints",
+                "resolved_path": handle.name,
+                "sha256": "a" * 64,
+                "hf_use_webrouter_fallback": enabled,
+            }
+            civitai_module = importlib.import_module(
+                "comfyui-model-resolver.core.sources.civitai"
+            )
+            with patch.object(
+                civitai_module, "get_model_info_by_hash", return_value=None
+            ):
+                await service.civitai_search(request)
+
+            self.assertEqual(
+                [
+                    call.kwargs["use_webrouter_fallback"]
+                    for call in search_huggingface_for_file.call_args_list
+                ],
+                [False, True] if enabled else [False],
+            )
+            self.assertTrue(
+                all(
+                    call.kwargs["sha256"] == "a" * 64
+                    for call in search_huggingface_for_file.call_args_list
+                )
+            )
+
     async def test_civitai_service_rejects_malformed_text_fields(self):
         service = self._build_model_service_for_unit_test(
             service_module="civitai_search_service",

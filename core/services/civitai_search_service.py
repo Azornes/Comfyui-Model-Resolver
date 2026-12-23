@@ -88,6 +88,12 @@ class CivitAISearchService(ModelServiceDependencies):
                 default=True,
                 contract_name="CivitAI search request",
             )
+            hf_use_webrouter_fallback = read_bool_field(
+                data,
+                "hf_use_webrouter_fallback",
+                default=False,
+                contract_name="CivitAI search request",
+            )
             provided_hash = extract_request_sha256(
                 data,
                 keys=("sha256", "hash", "file_hash"),
@@ -904,6 +910,16 @@ class CivitAISearchService(ModelServiceDependencies):
                             "use_brave_fallback": True,
                         }
                     )
+                if hf_use_webrouter_fallback:
+                    hf_attempts.append(
+                        {
+                            "label": "HuggingFace WebRouter",
+                            "use_api_search": False,
+                            "use_comfy_org_fallback": False,
+                            "use_brave_fallback": False,
+                            "use_webrouter_fallback": True,
+                        }
+                    )
 
                 for hf_attempt in hf_attempts:
                     try:
@@ -921,6 +937,10 @@ class CivitAISearchService(ModelServiceDependencies):
                                 "use_brave_fallback"
                             ],
                             force_refresh=force_refresh,
+                            sha256=provided_hash,
+                            use_webrouter_fallback=hf_attempt.get(
+                                "use_webrouter_fallback", False
+                            ),
                         )
                         result = serialize_provider_result(raw_hf)
                         if result and result_hash_matches(
