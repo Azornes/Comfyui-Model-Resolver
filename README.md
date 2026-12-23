@@ -138,6 +138,7 @@ Open Settings to add credentials for downloads and searches:
 - **CivitAI API key and session token:** download NSFW models and files that require accepted terms.
 - **Hugging Face access token:** download files from gated or private repositories.
 - **Brave Search API key:** find public or gated Hugging Face download links through fallback search.
+- **WebRouter fallback (off by default):** the same last-resort search without an API key. It needs Python 3.11 or newer and `pip install "webrouter==0.19.0"` in the ComfyUI environment. When it is on, filenames that the other Hugging Face searches miss are sent to [WebRouter](https://github.com/Nimbleway/webrouter)'s keyless search providers, Nimble first.
 
 The Settings panel includes **Check** buttons for each credential type. Use them to verify a key or token before starting a download.
 

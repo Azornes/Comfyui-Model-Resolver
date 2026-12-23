@@ -2217,7 +2217,8 @@ export const modelInfoMethods = {
                     force_refresh: forceRefresh,
                     hf_token: tokens.hf_token || '',
                     brave_search_api_key: tokens.brave_search_api_key || '',
-                    hf_use_brave_fallback: tokens.hf_use_brave_fallback !== false
+                    hf_use_brave_fallback: tokens.hf_use_brave_fallback !== false,
+                    hf_use_webrouter_fallback: tokens.hf_use_webrouter_fallback === true
                 })
             }, 'Fetch model metadata');
 

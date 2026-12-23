@@ -56,6 +56,8 @@ HF_AUTHOR_FALLBACKS = [
     "LBH-123-AI",
 ]
 BRAVE_SEARCH_API_URL = "https://api.search.brave.com/res/v1/web/search"
+WEBROUTER_REQUIREMENT = "webrouter==0.19.0"
+WEBROUTER_TIMEOUT = 15.0
 AMBIGUOUS_HF_MODEL_FILENAMES = frozenset({
     "model.safetensors",
     "model.bin",
@@ -1210,6 +1212,51 @@ def _get_repos_by_author(
         return []
 
 
+def _huggingface_candidates_from_urls(
+    urls: List[str], base_filename: str
+) -> List[Dict[str, str]]:
+    """Map web result URLs to unique HuggingFace repo candidates."""
+    candidates = []
+    seen = set()
+    for candidate_url in urls:
+        if not candidate_url:
+            continue
+
+        parsed = parse_huggingface_url(candidate_url)
+        if parsed:
+            repo_id = parsed.repo
+            file_path = parsed.filename
+            branch = parsed.branch
+        else:
+            parsed_url = urlparse(candidate_url)
+            if not host_matches_domain(
+                parsed_url.hostname, "huggingface.co", "hf.co"
+            ):
+                continue
+            path_parts = [part for part in parsed_url.path.split("/") if part]
+            if len(path_parts) < 2:
+                continue
+            repo_id = f"{path_parts[0]}/{path_parts[1]}"
+            file_path = base_filename
+            branch = "main"
+
+        key = (repo_id, branch, file_path)
+        if not repo_id or key in seen:
+            continue
+
+        seen.add(key)
+        candidates.append(
+            {
+                "repo": repo_id,
+                "branch": branch,
+                "filename": file_path,
+                "url": candidate_url,
+            }
+        )
+
+    return candidates
+
+
 def _search_brave_for_huggingface_candidates(
     filename: str, brave_api_key: str
 ) -> List[Dict[str, str]]:
@@ -1232,9 +1279,6 @@ def _search_brave_for_huggingface_candidates(
         "safesearch": "off",
         "spellcheck": "false",
     }
-    candidates = []
-    seen = set()
-
     try:
         response = request_source_response(
             BRAVE_SEARCH_API_URL, headers=headers, params=params, timeout=15, log_name="Brave search"
@@ -1247,46 +1291,47 @@ def _search_brave_for_huggingface_candidates(
 
         payload = response.json()
         results = ((payload or {}).get("web") or {}).get("results") or []
-        for result in results:
-            candidate_url = result.get("url", "")
-            if not candidate_url:
-                continue
-
-            parsed = parse_huggingface_url(candidate_url)
-            if parsed:
-                repo_id = parsed.repo
-                file_path = parsed.filename
-                branch = parsed.branch
-            else:
-                parsed_url = urlparse(candidate_url)
-                if not host_matches_domain(
-                    parsed_url.hostname, "huggingface.co", "hf.co"
-                ):
-                    continue
-                path_parts = [part for part in parsed_url.path.split("/") if part]
-                if len(path_parts) < 2:
-                    continue
-                repo_id = f"{path_parts[0]}/{path_parts[1]}"
-                file_path = base_filename
-                branch = "main"
-
-            key = (repo_id, branch, file_path)
-            if not repo_id or key in seen:
-                continue
-
-            seen.add(key)
-            candidates.append(
-                {
-                    "repo": repo_id,
-                    "branch": branch,
-                    "filename": file_path,
-                    "url": candidate_url,
-                }
-            )
+        return _huggingface_candidates_from_urls(
+            [result.get("url", "") for result in results], base_filename
+        )
     except Exception as e:
         log.debug(f"Brave search error for filename={filename}: {e}")
+        return []
 
-    return candidates
+
+def _search_webrouter_for_huggingface_candidates(filename: str) -> List[Dict[str, str]]:
+    """Find candidates with WebRouter's keyless web search (opt-in, Python 3.11+)."""
+    base_filename = get_filename_from_path(filename).strip() or filename.strip()
+    if not base_filename:
+        return []
+
+    try:
+        from web_router import WebRouter
+    except ImportError:
+        # The user switched this on, so say why nothing was searched
+        log.error(
+            "WebRouter fallback is enabled but not installed. "
+            f'Run: pip install "{WEBROUTER_REQUIREMENT}" (Python 3.11 or newer)'
+        )
+        return []
+
+    try:
+        # use_environment=False: never pick up provider API keys from the environment
+        with WebRouter(
+            use_environment=False, hop_timeout=WEBROUTER_TIMEOUT / 3
+        ) as router:
+            response = router.search(
+                f'"{base_filename}" site:huggingface.co',
+                max_results=20,
+                timeout=WEBROUTER_TIMEOUT,
+                data_apis=False,
+            )
+        return _huggingface_candidates_from_urls(
+            [result.url for result in response.results], base_filename
+        )
+    except Exception as e:
+        log.warning(f"WebRouter search error for filename={filename}: {e}")
+        return []
 
 
 def search_huggingface_for_file(
@@ -1300,6 +1345,7 @@ def search_huggingface_for_file(
     force_refresh: bool = False,
     progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
     sha256: Optional[str] = None,
+    use_webrouter_fallback: bool = False,
 ) -> Optional[SearchResult]:
     """
     Search HuggingFace for a specific model file.
@@ -1327,6 +1373,7 @@ def search_huggingface_for_file(
         f"api{int(bool(use_api_search))}_"
         f"comfy{int(bool(use_comfy_org_fallback))}_"
         f"brave{int(bool(use_brave_fallback))}_"
+        f"webrouter{int(bool(use_webrouter_fallback))}_"
         f"force{int(bool(force_refresh))}"
     )
     cache_key = f"hf_{filename}_sha{requested_sha256}_exact{exact_only}_{token_key}_{brave_key}_{methods_key}"
@@ -1637,70 +1684,88 @@ def search_huggingface_for_file(
                 )
                 return result
 
+        web_fallbacks = []
         if use_brave_fallback:
+            web_fallbacks.append(
+                (
+                    "brave",
+                    "Brave",
+                    lambda: _search_brave_for_huggingface_candidates(
+                        filename, brave_api_key or ""
+                    ),
+                )
+            )
+        if use_webrouter_fallback:
+            web_fallbacks.append(
+                (
+                    "webrouter",
+                    "WebRouter",
+                    lambda: _search_webrouter_for_huggingface_candidates(filename),
+                )
+            )
+
+        web_candidate_counts = {"brave": 0, "webrouter": 0}
+        for fallback_id, fallback_name, find_candidates in web_fallbacks:
             _report_progress(
                 progress_callback,
-                "brave_search",
-                "Searching Brave fallback",
+                f"{fallback_id}_search",
+                f"Searching {fallback_name} fallback",
                 80,
             )
-        brave_candidates = (
-            _search_brave_for_huggingface_candidates(filename, brave_api_key or "")
-            if use_brave_fallback
-            else []
-        )
-        log.info(f"HuggingFace brave_fallback file={filename} candidates={len(brave_candidates)}")
-        _report_progress(
-            progress_callback,
-            "brave_candidates",
-            f"Brave candidates: {len(brave_candidates)}",
-            84,
-            candidate_count=len(brave_candidates),
-        )
-
-        brave_count = len(brave_candidates)
-        for candidate_index, candidate in enumerate(brave_candidates, start=1):
-            repo_id = candidate.get("repo", "")
-            branch = candidate.get("branch", "main")
-            expected_file = candidate.get("filename", filename)
+            candidates = find_candidates()
+            candidate_count = len(candidates)
+            web_candidate_counts[fallback_id] = candidate_count
+            log.info(f"HuggingFace {fallback_id}_fallback file={filename} candidates={candidate_count}")
             _report_progress(
                 progress_callback,
-                "brave_repo",
-                f"Checking Brave candidate {candidate_index}/{brave_count}",
-                84 + (candidate_index / max(1, brave_count)) * 6,
-                repo=repo_id,
-                candidate_index=candidate_index,
-                candidate_count=brave_count,
+                f"{fallback_id}_candidates",
+                f"{fallback_name} candidates: {candidate_count}",
+                84,
+                candidate_count=candidate_count,
             )
-            files = _get_repo_tree(repo_id, headers=headers, branch=branch)
-            if not files:
-                continue
 
-            result = _find_matching_file_in_repo(
-                repo_id,
-                files,
-                expected_file,
-                exact_only=True,
-                headers=headers,
-            )
-            if (
-                result
-                and result.filename.lower() == (base_filename or filename).lower()
-                and result_matches_requested_hash(result)
-            ):
-                _search_cache[cache_key] = result
+            for candidate_index, candidate in enumerate(candidates, start=1):
+                repo_id = candidate.get("repo", "")
+                branch = candidate.get("branch", "main")
+                expected_file = candidate.get("filename", filename)
                 _report_progress(
                     progress_callback,
-                    "found",
-                    "Found HuggingFace Brave match",
-                    92,
+                    f"{fallback_id}_repo",
+                    f"Checking {fallback_name} candidate {candidate_index}/{candidate_count}",
+                    84 + (candidate_index / max(1, candidate_count)) * 6,
                     repo=repo_id,
-                    match_type=result.match_type,
+                    candidate_index=candidate_index,
+                    candidate_count=candidate_count,
                 )
-                log.info(
-                    f"HuggingFace found source=brave_fallback match=exact file={filename} repo={repo_id} path={result.extra_value('path')}"
+                files = _get_repo_tree(repo_id, headers=headers, branch=branch)
+                if not files:
+                    continue
+
+                result = _find_matching_file_in_repo(
+                    repo_id,
+                    files,
+                    expected_file,
+                    exact_only=True,
+                    headers=headers,
                 )
-                return result
+                if (
+                    result
+                    and result.filename.lower() == (base_filename or filename).lower()
+                    and result_matches_requested_hash(result)
+                ):
+                    _search_cache[cache_key] = result
+                    _report_progress(
+                        progress_callback,
+                        "found",
+                        f"Found HuggingFace {fallback_name} match",
+                        92,
+                        repo=repo_id,
+                        match_type=result.match_type,
+                    )
+                    log.info(
+                        f"HuggingFace found source={fallback_id}_fallback match=exact file={filename} repo={repo_id} path={result.extra_value('path')}"
+                    )
+                    return result
 
         # Not found
         _search_cache[cache_key] = None
@@ -1711,10 +1776,11 @@ def search_huggingface_for_file(
             92,
             candidate_count=len(repos_to_check),
             author_repo_count=author_fallback_repo_count,
-            brave_candidate_count=len(brave_candidates),
+            brave_candidate_count=web_candidate_counts["brave"],
+            webrouter_candidate_count=web_candidate_counts["webrouter"],
         )
         log.info(
-            f"HuggingFace miss file={filename} repos={len(repos_to_check)} author_repos={author_fallback_repo_count} brave={len(brave_candidates)}"
+            f"HuggingFace miss file={filename} repos={len(repos_to_check)} author_repos={author_fallback_repo_count} brave={web_candidate_counts['brave']} webrouter={web_candidate_counts['webrouter']}"
         )
         return None
 

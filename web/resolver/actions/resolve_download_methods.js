@@ -3455,6 +3455,7 @@ export const resolveDownloadMethods = {
                 hf_use_api_search: tokens.hf_use_api_search,
                 hf_use_comfy_org_fallback: tokens.hf_use_comfy_org_fallback,
                 hf_use_brave_fallback: tokens.hf_use_brave_fallback,
+                hf_use_webrouter_fallback: tokens.hf_use_webrouter_fallback,
                 force_search: Boolean(forceSearch)
             };
             if (isUrn && missing.urn) {

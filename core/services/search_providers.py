@@ -48,6 +48,7 @@ class SearchRequest:
     sha256: str = ""
     model_id: int | str | None = None
     version_id: int | str | None = None
+    hf_use_webrouter_fallback: bool = False
 
     _TEXT_FIELDS = (
         "filename",
@@ -69,6 +70,7 @@ class SearchRequest:
         "hf_use_api_search",
         "hf_use_comfy_org_fallback",
         "hf_use_brave_fallback",
+        "hf_use_webrouter_fallback",
         "force_search",
     )
 
@@ -218,6 +220,10 @@ class SearchRequest:
             hf_use_brave_fallback=read_request_bool(
                 "hf_use_brave_fallback",
                 True,
+            ),
+            hf_use_webrouter_fallback=read_request_bool(
+                "hf_use_webrouter_fallback",
+                False,
             ),
             force_search=read_request_bool("force_search", False),
             normalized_sources=normalized_sources,
@@ -582,6 +588,7 @@ class SearchProviderRunner:
                 use_api_search=request.hf_use_api_search,
                 use_comfy_org_fallback=request.hf_use_comfy_org_fallback,
                 use_brave_fallback=request.hf_use_brave_fallback,
+                use_webrouter_fallback=request.hf_use_webrouter_fallback,
                 force_refresh=request.force_search,
                 progress_callback=self.make_source_progress_callback(
                     request,

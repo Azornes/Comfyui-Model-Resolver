@@ -28,6 +28,7 @@ SETTINGS_SCHEMA: List[Dict[str, Any]] = [
     { "serverKey": "hf_use_api_search", "localKey": "ModelResolver.hfUseApiSearch", "type": "boolean", "default": True },
     { "serverKey": "hf_use_comfy_org_fallback", "localKey": "ModelResolver.hfUseComfyOrgFallback", "type": "boolean", "default": True },
     { "serverKey": "hf_use_brave_fallback", "localKey": "ModelResolver.hfUseBraveFallback", "type": "boolean", "default": True },
+    { "serverKey": "hf_use_webrouter_fallback", "localKey": "ModelResolver.hfUseWebRouterFallback", "type": "boolean", "default": False },
     { "serverKey": "auto_fill_base_model", "localKey": "ModelResolver.autoFillBaseModel", "type": "boolean", "default": True },
     { "serverKey": "auto_fill_subfolder", "localKey": "ModelResolver.autoFillSubfolder", "type": "boolean", "default": True },
     { "serverKey": "auto_refresh_comfy_models_after_apply", "localKey": "ModelResolver.autoRefreshComfyModelsAfterApply", "type": "boolean", "default": True },
@@ -226,6 +227,9 @@ def normalize_settings(settings: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
     )
     data["auto_open_on_missing"] = bool_setting(
         data.get("auto_open_on_missing"), False
+    )
+    data["hf_use_webrouter_fallback"] = bool_setting(
+        data.get("hf_use_webrouter_fallback"), False
     )
     data["download_path_mode"] = normalize_download_path_mode(
         data.get("download_path_mode"), data.get("auto_fill_subfolder")
