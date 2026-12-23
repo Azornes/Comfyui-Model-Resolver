@@ -32,6 +32,7 @@ def test_collect_local_hash_matches_forwards_lookup_options_and_enriches_results
         category="checkpoints",
         max_matches=7,
         force_rescan=True,
+        expected_size=None,
     )
     assert len(matches) == 1
     assert matches[0].model.path == r"C:\models\local.safetensors"

@@ -175,6 +175,8 @@ class TestRefactoringTargets(unittest.IsolatedAsyncioTestCase):
             ("GET", "/model_resolver/placement/check"),
             ("GET", "/model_resolver/placement/look"),
             ("POST", "/model_resolver/placement/move"),
+            ("GET", "/model_resolver/custom-nodes/installed"),
+            ("POST", "/model_resolver/custom-nodes/inspect"),
         },
     }
 
@@ -307,6 +309,8 @@ class TestRefactoringTargets(unittest.IsolatedAsyncioTestCase):
             ("GET", "/model_resolver/placement/check"),
             ("GET", "/model_resolver/placement/look"),
             ("POST", "/model_resolver/placement/move"),
+            ("GET", "/model_resolver/custom-nodes/installed"),
+            ("POST", "/model_resolver/custom-nodes/inspect"),
             ("GET", "/model_resolver/logs/backend/export"),
             ("GET", "/model_resolver/settings"),
             ("POST", "/model_resolver/settings"),
@@ -1369,6 +1373,7 @@ class TestRefactoringTargets(unittest.IsolatedAsyncioTestCase):
                 "normalize_sha256",
                 "parse_civarchive_url",
                 "parse_civitai_url",
+                "request_public_url",
                 "resolve_civarchive_by_hash",
                 "resolve_civarchive_model_version",
                 "resolve_civitai_version_custom_result",

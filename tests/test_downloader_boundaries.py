@@ -1,4 +1,5 @@
 import io
+import ntpath
 import os
 import tempfile
 import threading
@@ -25,6 +26,11 @@ from core.download.orchestrator import (
     parse_retry_after,
 )
 from core.path_utils import normalize_metadata_file_path
+
+
+def _valid_safetensors_bytes(payload: bytes = b"") -> bytes:
+    header = b'{"__metadata__":{}}'
+    return len(header).to_bytes(8, "little") + header + payload
 
 
 class DownloaderBoundaryTests(unittest.TestCase):
@@ -272,7 +278,7 @@ class DownloaderBoundaryTests(unittest.TestCase):
                 },
             },
             r"c:\models\qwen.safetensors",
-            os,
+            SimpleNamespace(path=ntpath),
         )
 
         self.assertEqual("active", active_id)
@@ -314,18 +320,17 @@ class DownloaderBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             dest_path = os.path.join(temp_dir, "model.safetensors")
             partial_path = f"{dest_path}.part"
-            initial_data = b"0123456789"
+            total_data = _valid_safetensors_bytes(b"0123456789ABCDEFGHIJ")
+            initial_data = total_data[:10]
+            remaining_data = total_data[10:]
             with open(partial_path, "wb") as f:
                 f.write(initial_data)
-
-            remaining_data = b"ABCDEFGHIJ"
-            total_data = initial_data + remaining_data
 
             mock_response = MagicMock()
             mock_response.status_code = 206
             mock_response.headers = {
-                "Content-Range": f"bytes 10-19/{len(total_data)}",
-                "Content-Length": "10",
+                "Content-Range": f"bytes 10-{len(total_data) - 1}/{len(total_data)}",
+                "Content-Length": str(len(remaining_data)),
             }
             mock_response.iter_content.return_value = [remaining_data]
 
@@ -542,7 +547,7 @@ class DownloaderBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             dest_path = os.path.join(temp_dir, "model_resumed.safetensors")
             with open(dest_path, "wb") as f:
-                f.write(b"partially downloaded bytes")
+                f.write(_valid_safetensors_bytes(b"bytes"))
 
             mock_resolve = MagicMock(side_effect=[
                 ("https://cdn.example.com/expired-url", {"User-Agent": "test-ua"}),
@@ -833,23 +838,23 @@ class DownloaderBoundaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             dest_path = os.path.join(temp_dir, "model.safetensors")
             partial_path = f"{dest_path}.part"
-            initial_data = b"0123456789"
+            total_data = _valid_safetensors_bytes(b"0123456789ABCDEFGHIJ")
+            initial_data = total_data[:10]
+            remaining_data = total_data[10:]
             with open(partial_path, "wb") as f:
                 f.write(initial_data)
 
             # Response 1: from origin redirect, drops range -> returns 200
             resp_redirected = MagicMock()
             resp_redirected.status_code = 200
-            resp_redirected.headers = {"Content-Length": "20"}
+            resp_redirected.headers = {"Content-Length": str(len(total_data))}
 
             # Response 2: from direct target URL with range -> returns 206
-            remaining_data = b"ABCDEFGHIJ"
-            total_data = initial_data + remaining_data
             resp_direct = MagicMock()
             resp_direct.status_code = 206
             resp_direct.headers = {
-                "Content-Range": f"bytes 10-19/{len(total_data)}",
-                "Content-Length": "10",
+                "Content-Range": f"bytes 10-{len(total_data) - 1}/{len(total_data)}",
+                "Content-Length": str(len(remaining_data)),
             }
             resp_direct.iter_content.return_value = [remaining_data]
 
@@ -882,9 +887,9 @@ class DownloaderBoundaryTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             dest_path = os.path.join(temp_dir, "model_reconnect.safetensors")
-            chunk1 = b"AAAAA"
-            chunk2 = b"BBBBB"
-            total_data = chunk1 + chunk2
+            total_data = _valid_safetensors_bytes(b"AAAAABBBBB")
+            chunk1 = total_data[:5]
+            chunk2 = total_data[5:]
 
             # Stream 1: yields chunk1 then drops connection
             resp1 = MagicMock()
@@ -901,8 +906,8 @@ class DownloaderBoundaryTests(unittest.TestCase):
             resp2 = MagicMock()
             resp2.status_code = 206
             resp2.headers = {
-                "Content-Range": f"bytes 5-9/{len(total_data)}",
-                "Content-Length": "5",
+                "Content-Range": f"bytes 5-{len(total_data) - 1}/{len(total_data)}",
+                "Content-Length": str(len(chunk2)),
             }
             resp2.iter_content.return_value = [chunk2]
 

@@ -147,11 +147,11 @@ class WorkflowService:
                         or ""
                     )
                     matched_ext = _os.path.splitext(str(matched_name).strip())[1].lower()
-                    if req_ext and matched_ext and (
-                        (req_ext == ".gguf") != (matched_ext == ".gguf")
-                    ):
-                        return False
-                    return True
+                    return not (
+                        req_ext
+                        and matched_ext
+                        and ((req_ext == ".gguf") != (matched_ext == ".gguf"))
+                    )
 
                 for index, missing in enumerate(filtered_missing):
                     # Check if there's a usable 100% local match (not bad folder / bad type)

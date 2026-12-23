@@ -312,7 +312,8 @@ class ModelResolverRobustnessTests(unittest.TestCase):
             self.assertEqual(progress["status"], "completed")
 
     def test_streaming_sha256_verification_publishes_only_after_match(self):
-        payload = b"streamed model contents"
+        header = b'{"__metadata__":{}}'
+        payload = len(header).to_bytes(8, "little") + header + b"streamed model contents"
         expected_sha256 = hashlib.sha256(payload).hexdigest()
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -557,10 +558,10 @@ class ModelResolverRobustnessTests(unittest.TestCase):
                     download_id=download_id
                 )
                 
-            # Assert
+            # Assert: final file is never published; .part is kept for resume
             self.assertFalse(result["success"])
             self.assertFalse(os.path.exists(model_path))
-            self.assertFalse(os.path.exists(f"{model_path}.part"))
+            self.assertTrue(os.path.exists(f"{model_path}.part"))
 
     def test_metadata_incomplete_hash_recalculation(self):
         """

@@ -363,7 +363,11 @@ def delete_badsha_download(
 
     from ..path_utils import (
         get_configured_model_roots as _default_get_configured_model_roots,
+    )
+    from ..path_utils import (
         is_path_in_configured_model_roots as _default_is_path_in_configured_model_roots,
+    )
+    from ..path_utils import (
         is_path_within as _default_is_path_within,
     )
 

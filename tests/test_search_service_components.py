@@ -24,6 +24,7 @@ def _request(**overrides):
         "base_model_context": "SDXL",
         "progress_id": "search-1",
         "progress_source": "civitai",
+        "civitai_key": "",
         "force_search": False,
     }
     values.update(overrides)
@@ -254,6 +255,7 @@ def test_search_provider_runner_reports_progress_and_result():
         format_log_fields=MagicMock(return_value="file=model.safetensors"),
     )
     owner.search_tracker.is_cancelled.return_value = False
+    owner.search_tracker.is_model_skipped.return_value = False
     runner = SearchProviderRunner(owner)
 
     result = runner.run_source_search(
@@ -300,6 +302,7 @@ def test_search_provider_runner_retries_without_base_model_context():
         log_search_result=MagicMock(),
     )
     owner.search_tracker.is_cancelled.return_value = False
+    owner.search_tracker.is_model_skipped.return_value = False
     runner = SearchProviderRunner(owner)
     calls = []
 
@@ -345,6 +348,7 @@ def test_search_provider_runner_searches_local_sources():
         log_search_result=MagicMock(),
     )
     owner.search_tracker.is_cancelled.return_value = False
+    owner.search_tracker.is_model_skipped.return_value = False
     runner = SearchProviderRunner(owner)
 
     result, found = runner.search_local_sources(_request(is_urn=False))
@@ -358,6 +362,7 @@ def test_search_provider_runner_searches_local_sources():
 def test_search_provider_runner_scales_provider_progress():
     owner = SimpleNamespace(search_tracker=MagicMock())
     owner.search_tracker.is_cancelled.return_value = False
+    owner.search_tracker.is_model_skipped.return_value = False
     runner = SearchProviderRunner(owner)
 
     callback = runner.make_source_progress_callback(
@@ -390,6 +395,7 @@ def test_search_provider_runner_handles_civarchive_error():
         format_log_fields=MagicMock(return_value="file=model.safetensors"),
     )
     owner.search_tracker.is_cancelled.return_value = False
+    owner.search_tracker.is_model_skipped.return_value = False
     runner = SearchProviderRunner(owner)
 
     result = runner.run_source_search(
@@ -429,6 +435,7 @@ def test_search_provider_runner_exposes_civarchive_status_metadata():
         ),
     )
     owner.search_tracker.is_cancelled.return_value = False
+    owner.search_tracker.is_model_skipped.return_value = False
     runner = SearchProviderRunner(owner)
 
     result = runner.search_civarchive_source_task(
@@ -473,6 +480,7 @@ def test_search_provider_runner_resolves_civitai_urn():
         build_model_result=MagicMock(side_effect=build_model_result),
     )
     owner.search_tracker.is_cancelled.return_value = False
+    owner.search_tracker.is_model_skipped.return_value = False
     owner.log_search_result = MagicMock()
     runner = SearchProviderRunner(owner)
 
@@ -528,6 +536,7 @@ def test_search_provider_runner_keeps_first_file_when_expected_name_is_missing()
         build_model_result=MagicMock(side_effect=build_model_result),
     )
     owner.search_tracker.is_cancelled.return_value = False
+    owner.search_tracker.is_model_skipped.return_value = False
     owner.log_search_result = MagicMock()
     runner = SearchProviderRunner(owner)
 
@@ -571,6 +580,7 @@ def test_search_provider_runner_falls_back_for_civitai_urn_without_ids():
         log_search_result=MagicMock(),
     )
     owner.search_tracker.is_cancelled.return_value = False
+    owner.search_tracker.is_model_skipped.return_value = False
     runner = SearchProviderRunner(owner)
 
     result, found = runner.search_civitai_source_task(
@@ -603,6 +613,7 @@ def test_search_provider_runner_resolves_civarchive_urn():
         log_search_result=MagicMock(),
     )
     owner.search_tracker.is_cancelled.return_value = False
+    owner.search_tracker.is_model_skipped.return_value = False
     runner = SearchProviderRunner(owner)
 
     result, found = runner.search_civarchive_source_task(
@@ -633,6 +644,7 @@ def test_search_provider_runner_searches_lora_manager_archive():
         log_search_result=MagicMock(),
     )
     owner.search_tracker.is_cancelled.return_value = False
+    owner.search_tracker.is_model_skipped.return_value = False
     runner = SearchProviderRunner(owner)
 
     result, found = runner.search_lora_manager_archive_source_task(
@@ -652,6 +664,7 @@ def test_search_provider_runner_skips_name_fallback_for_sha256():
         log_search_result=MagicMock(),
     )
     owner.search_tracker.is_cancelled.return_value = False
+    owner.search_tracker.is_model_skipped.return_value = False
     runner = SearchProviderRunner(owner)
     search_fn = MagicMock(return_value=None)
 
