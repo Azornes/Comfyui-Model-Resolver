@@ -153,6 +153,96 @@ class WebRouterFallbackTests(unittest.TestCase):
         kwargs = owner.search_huggingface_for_file.call_args.kwargs
         self.assertIs(kwargs["use_webrouter_fallback"], True)
 
+    def test_missing_package_and_errors_are_not_cached(self):
+        # Missing package must not poison _search_cache
+        with patch.object(huggingface, "log"):
+            self.assertIsNone(self._search(None, use_webrouter_fallback=True)[0])
+        self.assertEqual(huggingface._search_cache, {})
+
+        # Transient runtime error must not poison _search_cache either
+        err_module, _ = fake_web_router(error=RuntimeError("temporary outage"))
+        self.assertIsNone(self._search(err_module, use_webrouter_fallback=True)[0])
+        self.assertEqual(huggingface._search_cache, {})
+
+        # Subsequent recovery succeeds without clearing cache
+        ok_module, _ = fake_web_router(["https://huggingface.co/trusted/repo"])
+        result, _ = self._search(
+            ok_module,
+            tree=[{"path": FILENAME, "type": "file", "size": 1}],
+            use_webrouter_fallback=True,
+        )
+        self.assertIsNotNone(result)
+
+    def test_skips_webrouter_when_connectivity_guard_is_offline_without_caching(self):
+        module, calls = fake_web_router(["https://huggingface.co/trusted/repo"])
+        guard = MagicMock()
+        guard.is_offline.return_value = True
+        guard.get_offline_cooldown.return_value = 30.0
+        with patch(
+            "core.network_guard.get_connectivity_guard",
+            return_value=guard,
+        ):
+            result, _ = self._search(module, use_webrouter_fallback=True)
+        self.assertIsNone(result)
+        self.assertEqual(calls.init, [])
+        self.assertEqual(huggingface._search_cache, {})
+
+    def test_skips_empty_brave_and_keeps_progress_monotonic(self):
+        module, _ = fake_web_router(["https://huggingface.co/trusted/repo"])
+        events_no_key = []
+        self._search(
+            module,
+            tree=[{"path": "different.safetensors", "type": "file", "size": 1}],
+            use_brave_fallback=True,
+            brave_api_key="",
+            use_webrouter_fallback=True,
+            progress_callback=lambda event: events_no_key.append(event),
+        )
+        stages_no_key = [event["stage"] for event in events_no_key]
+        self.assertNotIn("brave_search", stages_no_key)
+        self.assertIn("webrouter_search", stages_no_key)
+
+        events_both = []
+        with patch.object(
+            huggingface,
+            "_search_brave_for_huggingface_candidates",
+            return_value=[
+                {
+                    "repo": "first/repo",
+                    "branch": "main",
+                    "filename": FILENAME,
+                    "url": "https://huggingface.co/first/repo",
+                }
+            ],
+        ):
+            self._search(
+                module,
+                tree=[{"path": "different.safetensors", "type": "file", "size": 1}],
+                use_brave_fallback=True,
+                brave_api_key="brave-key",
+                use_webrouter_fallback=True,
+                progress_callback=lambda event: events_both.append(event),
+            )
+        percentages = [event["percent"] for event in events_both]
+        self.assertEqual(percentages, sorted(percentages))
+        self.assertIn("brave_search", [event["stage"] for event in events_both])
+        self.assertIn("webrouter_search", [event["stage"] for event in events_both])
+
+    def test_filters_non_model_huggingface_routes(self):
+        urls = [
+            "https://huggingface.co/datasets/org/ds",
+            "https://huggingface.co/spaces/org/app",
+            "https://huggingface.co/docs/hub/security",
+            "https://huggingface.co/blog/release",
+            "https://huggingface.co/posts/123",
+            "https://huggingface.co/collections/org/list",
+            "https://huggingface.co/papers/2401.00001",
+            "https://huggingface.co/models/some-slug",
+            "https://huggingface.co/trusted/repo",
+        ]
+        candidates = huggingface._huggingface_candidates_from_urls(urls, FILENAME)
+        self.assertEqual([c["repo"] for c in candidates], ["trusted/repo"])
+
 
 if __name__ == "__main__":
     unittest.main()

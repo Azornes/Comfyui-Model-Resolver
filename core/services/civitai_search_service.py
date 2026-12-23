@@ -937,6 +937,7 @@ class CivitAISearchService(ModelServiceDependencies):
                                 "use_brave_fallback"
                             ],
                             force_refresh=force_refresh,
+                            sha256=provided_hash,
                             use_webrouter_fallback=hf_attempt.get(
                                 "use_webrouter_fallback", False
                             ),

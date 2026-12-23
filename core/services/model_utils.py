@@ -93,6 +93,7 @@ class SearchHuggingFaceProtocol(Protocol):
         use_brave_fallback: bool = True,
         force_refresh: bool = False,
         progress_callback: Any = None,
+        sha256: Optional[str] = None,
         use_webrouter_fallback: bool = False,
     ) -> SearchResultValue: ...
 

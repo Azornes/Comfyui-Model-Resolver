@@ -58,6 +58,26 @@ HF_AUTHOR_FALLBACKS = [
 BRAVE_SEARCH_API_URL = "https://api.search.brave.com/res/v1/web/search"
 WEBROUTER_REQUIREMENT = "webrouter==0.19.0"
 WEBROUTER_TIMEOUT = 15.0
+NON_MODEL_HF_PATH_PREFIXES = frozenset({
+    "blog",
+    "chat",
+    "collections",
+    "datasets",
+    "docs",
+    "enterprise",
+    "inference",
+    "join",
+    "learn",
+    "login",
+    "models",
+    "organizations",
+    "papers",
+    "posts",
+    "pricing",
+    "settings",
+    "spaces",
+    "tasks",
+})
 AMBIGUOUS_HF_MODEL_FILENAMES = frozenset({
     "model.safetensors",
     "model.bin",
@@ -1236,6 +1256,8 @@ def _huggingface_candidates_from_urls(
             path_parts = [part for part in parsed_url.path.split("/") if part]
             if len(path_parts) < 2:
                 continue
+            if path_parts[0].lower() in NON_MODEL_HF_PATH_PREFIXES:
+                continue
             repo_id = f"{path_parts[0]}/{path_parts[1]}"
             file_path = base_filename
             branch = "main"
@@ -1299,11 +1321,24 @@ def _search_brave_for_huggingface_candidates(
         return []
 
 
-def _search_webrouter_for_huggingface_candidates(filename: str) -> List[Dict[str, str]]:
-    """Find candidates with WebRouter's keyless web search (opt-in, Python 3.11+)."""
+def _search_webrouter_candidates_with_status(
+    filename: str,
+) -> tuple[List[Dict[str, str]], bool]:
+    """Find candidates via WebRouter and return (candidates, cacheable)."""
     base_filename = get_filename_from_path(filename).strip() or filename.strip()
     if not base_filename:
-        return []
+        return [], True
+
+    from ..network_guard import get_connectivity_guard
+
+    conn_guard = get_connectivity_guard()
+    if conn_guard.is_offline(HF_API_URL):
+        cooldown = int(conn_guard.get_offline_cooldown(HF_API_URL))
+        log.debug(
+            "WebRouter search skipped (connectivity guard offline cooldown active): "
+            f"file={filename}, remaining={cooldown}s"
+        )
+        return [], False
 
     try:
         from web_router import WebRouter
@@ -1313,7 +1348,7 @@ def _search_webrouter_for_huggingface_candidates(filename: str) -> List[Dict[str
             "WebRouter fallback is enabled but not installed. "
             f'Run: pip install "{WEBROUTER_REQUIREMENT}" (Python 3.11 or newer)'
         )
-        return []
+        return [], False
 
     try:
         # use_environment=False: never pick up provider API keys from the environment
@@ -1326,12 +1361,21 @@ def _search_webrouter_for_huggingface_candidates(filename: str) -> List[Dict[str
                 timeout=WEBROUTER_TIMEOUT,
                 data_apis=False,
             )
-        return _huggingface_candidates_from_urls(
-            [result.url for result in response.results], base_filename
+        return (
+            _huggingface_candidates_from_urls(
+                [result.url for result in response.results], base_filename
+            ),
+            True,
         )
     except Exception as e:
         log.warning(f"WebRouter search error for filename={filename}: {e}")
-        return []
+        return [], False
+
+
+def _search_webrouter_for_huggingface_candidates(filename: str) -> List[Dict[str, str]]:
+    """Find candidates with WebRouter's keyless web search (opt-in, Python 3.11+)."""
+    candidates, _ = _search_webrouter_candidates_with_status(filename)
+    return candidates
 
 
 def search_huggingface_for_file(
@@ -1685,13 +1729,16 @@ def search_huggingface_for_file(
                 return result
 
         web_fallbacks = []
-        if use_brave_fallback:
+        if use_brave_fallback and brave_api_key:
             web_fallbacks.append(
                 (
                     "brave",
                     "Brave",
-                    lambda: _search_brave_for_huggingface_candidates(
-                        filename, brave_api_key or ""
+                    lambda: (
+                        _search_brave_for_huggingface_candidates(
+                            filename, brave_api_key or ""
+                        ),
+                        True,
                     ),
                 )
             )
@@ -1700,19 +1747,34 @@ def search_huggingface_for_file(
                 (
                     "webrouter",
                     "WebRouter",
-                    lambda: _search_webrouter_for_huggingface_candidates(filename),
+                    lambda: _search_webrouter_candidates_with_status(filename),
                 )
             )
 
         web_candidate_counts = {"brave": 0, "webrouter": 0}
-        for fallback_id, fallback_name, find_candidates in web_fallbacks:
+        cache_miss = True
+        fallback_count = len(web_fallbacks)
+        for fallback_index, (fallback_id, fallback_name, find_candidates) in enumerate(
+            web_fallbacks
+        ):
+            if fallback_count == 1:
+                search_progress = 80
+                candidates_progress = 84
+                repo_progress_end = 90
+            else:
+                slice_span = 11.0 / fallback_count
+                search_progress = 80 + fallback_index * slice_span
+                candidates_progress = search_progress + slice_span * 0.35
+                repo_progress_end = search_progress + slice_span
             _report_progress(
                 progress_callback,
                 f"{fallback_id}_search",
                 f"Searching {fallback_name} fallback",
-                80,
+                search_progress,
             )
-            candidates = find_candidates()
+            candidates, cacheable = find_candidates()
+            if not cacheable:
+                cache_miss = False
             candidate_count = len(candidates)
             web_candidate_counts[fallback_id] = candidate_count
             log.info(f"HuggingFace {fallback_id}_fallback file={filename} candidates={candidate_count}")
@@ -1720,7 +1782,7 @@ def search_huggingface_for_file(
                 progress_callback,
                 f"{fallback_id}_candidates",
                 f"{fallback_name} candidates: {candidate_count}",
-                84,
+                candidates_progress,
                 candidate_count=candidate_count,
             )
 
@@ -1732,7 +1794,9 @@ def search_huggingface_for_file(
                     progress_callback,
                     f"{fallback_id}_repo",
                     f"Checking {fallback_name} candidate {candidate_index}/{candidate_count}",
-                    84 + (candidate_index / max(1, candidate_count)) * 6,
+                    candidates_progress
+                    + (candidate_index / max(1, candidate_count))
+                    * (repo_progress_end - candidates_progress),
                     repo=repo_id,
                     candidate_index=candidate_index,
                     candidate_count=candidate_count,
@@ -1767,8 +1831,9 @@ def search_huggingface_for_file(
                     )
                     return result
 
-        # Not found
-        _search_cache[cache_key] = None
+        # Not found (skip caching when a fallback was unavailable or failed transiently)
+        if cache_miss:
+            _search_cache[cache_key] = None
         _report_progress(
             progress_callback,
             "done",

@@ -1638,6 +1638,12 @@ class TestRefactoringTargets(unittest.IsolatedAsyncioTestCase):
                 ],
                 [False, True] if enabled else [False],
             )
+            self.assertTrue(
+                all(
+                    call.kwargs["sha256"] == "a" * 64
+                    for call in search_huggingface_for_file.call_args_list
+                )
+            )
 
     async def test_civitai_service_rejects_malformed_text_fields(self):
         service = self._build_model_service_for_unit_test(
