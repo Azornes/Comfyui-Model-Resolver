@@ -1307,10 +1307,10 @@ test('node context menu groups multiple model inputs and dispatches actions for 
   assert.match(menu.submenu.options[1].title, /^VAE · vae_name/);
   assert.deepEqual(
     menu.submenu.options[0].submenu.options.map(option => option.content),
-    ['Show in Model Resolver', 'Show info', 'Open containing folder']
+    ['Show in Model Resolver', 'Use on Canvas', 'Show info', 'Open containing folder']
   );
 
-  menu.submenu.options[1].submenu.options[2].callback();
+  menu.submenu.options[1].submenu.options[3].callback();
   assert.deepEqual(calls, [['folder', 'vae_name']]);
 });
 
@@ -1328,7 +1328,7 @@ test('node context menu uses direct actions for one model and converts its local
 
   assert.deepEqual(
     menu.submenu.options.map(option => option.content),
-    ['Show in Model Resolver', 'Show info', 'Open containing folder']
+    ['Show in Model Resolver', 'Use on Canvas', 'Show info', 'Open containing folder']
   );
   assert.equal(contextModel.name, 'model.gguf');
   assert.equal(contextModel.path, model.full_path);
@@ -7864,7 +7864,7 @@ test('local match status group warns when match folder is unsupported by node', 
   assert.match(html, /mr-match-status-hash[^>]*>Hash</);
   assert.match(html, /mr-match-status-bad-folder[^>]*>Bad folder</);
   assert.match(html, /This local file is in Checkpoints/);
-  assert.match(html, /this node likely accepts Diffusion Models/);
+  assert.match(html, /this node expects Diffusion Models/);
 });
 
 test('local match bad folder badge is omitted for supported folder', () => {
