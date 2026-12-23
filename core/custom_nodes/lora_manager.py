@@ -66,16 +66,19 @@ def analyze_references(
         if not name or name.lower() == "none":
             continue
 
-        active = lora_item.get("active", lora_item.get("enabled", True))
-        if active is False or str(active).strip().lower() in ("false", "0"):
-            continue
+        raw_active = lora_item.get("active", lora_item.get("enabled", True))
+        row_enabled = to_bool(raw_active, True)
+        if isinstance(raw_active, str) and raw_active.strip().lower() in (
+            "disable",
+            "disabled",
+        ):
+            row_enabled = False
         raw_strength = lora_item.get("strength", 1.0)
         try:
             strength = float(raw_strength)
         except (TypeError, ValueError):
             strength = 1.0
-        if strength == 0.0:
-            continue
+        row_active = row_enabled and strength != 0.0
 
         lora_exists = False
         lora_full_path = None
@@ -109,7 +112,7 @@ def analyze_references(
                     "original_path": name,
                     "name": name,
                     "strength": strength,
-                    "active": to_bool(lora_item.get("active", True), True),
+                    "active": row_active,
                     "node_title": node_title,
                     "category": "loras",
                     "category_hints": ["loras"],
@@ -363,13 +366,13 @@ ADAPTER = CustomNodeModelAdapter(
         ),
         supports=(
             "Missing Models detection and workflow relinking",
-            "Loaded Models and live LoRA list/strength updates",
+            "Loaded Models (active, inactive, and live LoRA list/strength updates)",
             "Selection toolbox (M) popover and node context menu",
             "Metadata Transfer (Replace, Merge / Add, Replace + Add)",
             "Syncs LoRA names and <lora:name:strength> tags automatically",
         ),
         limitations=(
-            "Disabled or zero-strength LoRA entries are skipped during workflow analysis.",
+            "Disabled or zero-strength LoRA entries are marked inactive (hidden in Missing Models until 'Show inactive' is enabled).",
             "Lora Manager local archive metadata can also be used as a search source in Options.",
         ),
     ),

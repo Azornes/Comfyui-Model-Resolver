@@ -1230,10 +1230,90 @@ class WorkflowCustomNodeAdapterTests(unittest.TestCase):
         refs = analyze_workflow_models(workflow, available_models=[])
 
         self.assertEqual(
-            ["null_strength", "empty_strength", "bad_strength"],
+            ["null_strength", "empty_strength", "bad_strength", "zero_strength"],
             [ref.original_path for ref in refs],
         )
-        self.assertTrue(all(ref.extra_value("strength") == 1.0 for ref in refs))
+        by_name = {ref.original_path: ref for ref in refs}
+        for name in ("null_strength", "empty_strength", "bad_strength"):
+            self.assertEqual(1.0, by_name[name].extra_value("strength"))
+            self.assertTrue(by_name[name].extra_value("active"))
+        self.assertEqual(0.0, by_name["zero_strength"].extra_value("strength"))
+        self.assertFalse(by_name["zero_strength"].extra_value("active"))
+
+    def test_lora_manager_emits_inactive_entries_for_missing_and_loaded_views(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            existing_path = os.path.join(tmpdir, "existing_disabled.safetensors")
+            with open(existing_path, "wb") as handle:
+                handle.write(b"ok")
+
+            available_models = [
+                ResolvedModel.from_mapping(
+                    {
+                        "filename": "existing_disabled.safetensors",
+                        "path": existing_path,
+                        "category": "loras",
+                    }
+                )
+            ]
+            workflow = {
+                "nodes": [
+                    {
+                        "id": 392,
+                        "type": "Lora Loader (LoraManager)",
+                        "inputs": [{"name": "model", "link": 1}],
+                        "outputs": [{"name": "MODEL", "links": [2]}],
+                        "widgets_values": [
+                            {"version": 1, "textWidgetName": "text"},
+                            "",
+                            [
+                                {"name": "existing_disabled", "strength": 0.8, "active": False},
+                                {"name": "missing_disabled", "strength": 0.7, "active": False},
+                                {"name": "missing_enabled_false", "strength": 0.5, "enabled": False},
+                                {"name": "missing_zero", "strength": 0.0, "active": True},
+                                {"name": "missing_active", "strength": 0.6, "active": True},
+                            ],
+                        ],
+                    }
+                ]
+            }
+
+            refs = analyze_workflow_models(workflow, available_models=available_models)
+
+        by_name = {ref.original_path: ref for ref in refs}
+        self.assertEqual(
+            {
+                "existing_disabled",
+                "missing_disabled",
+                "missing_enabled_false",
+                "missing_zero",
+                "missing_active",
+            },
+            set(by_name),
+        )
+        self.assertTrue(by_name["existing_disabled"].exists)
+        self.assertFalse(by_name["existing_disabled"].extra_value("active"))
+        self.assertTrue(by_name["existing_disabled"].extra_value("connected"))
+        for name in ("missing_disabled", "missing_enabled_false", "missing_zero"):
+            self.assertFalse(by_name[name].exists)
+            self.assertFalse(by_name[name].extra_value("active"))
+            self.assertTrue(by_name[name].extra_value("connected"))
+        self.assertFalse(by_name["missing_active"].exists)
+        self.assertTrue(by_name["missing_active"].extra_value("active"))
+
+        missing = identify_missing_models(refs, available_models=available_models)
+        missing_by_name = {item.reference.original_path: item for item in missing}
+        self.assertEqual(
+            {
+                "missing_disabled",
+                "missing_enabled_false",
+                "missing_zero",
+                "missing_active",
+            },
+            set(missing_by_name),
+        )
+        for name in ("missing_disabled", "missing_enabled_false", "missing_zero"):
+            self.assertFalse(missing_by_name[name].extra_value("active"))
+        self.assertTrue(missing_by_name["missing_active"].extra_value("active"))
 
 
 class WorkflowMissingReferenceGroupingTests(unittest.TestCase):

@@ -1830,6 +1830,8 @@
 .mr-missing-browser .mr-match-row {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-auto-flow: column;
+    grid-auto-columns: auto;
     align-items: center;
     min-height: 44px;
     margin-bottom: var(--mr-spacing-7);
@@ -1916,7 +1918,8 @@
     justify-content: flex-end;
     gap: var(--mr-spacing-5);
     min-width: 0;
-    flex-wrap: wrap;
+    flex-shrink: 0;
+    flex-wrap: nowrap;
 }
 
 .mr-match-status-exact {
@@ -4504,18 +4507,25 @@
     height: 13px;
 }
 
-.mr-local-relocate-btn {
+.mr-local-relocate-btn,
+#model-resolver-modal .mr-local-relocate-btn {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--mr-spacing-4);
+    height: var(--mr-missing-icon-button-size, 28px);
+    min-height: var(--mr-missing-icon-button-size, 28px);
+    padding: 0 var(--mr-spacing-8);
     font-size: var(--mr-font-xs);
     white-space: nowrap;
-    margin-right: 4px;
+    flex-shrink: 0;
+    margin-right: 0;
 }
 
-.mr-local-relocate-btn svg {
+.mr-local-relocate-btn>svg,
+#model-resolver-modal .mr-local-relocate-btn>svg {
     width: 12px;
     height: 12px;
+    flex: 0 0 12px;
 }
 
 .mr-swap-dialog {

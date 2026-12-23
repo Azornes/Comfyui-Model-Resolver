@@ -1579,6 +1579,9 @@ test('custom node registry exposes normalized LoRA Manager entries', () => {
       value: [
         'plain.safetensors',
         { name: 'weighted.safetensors', strength: '0.65', active: false },
+        { name: 'enabled_off.safetensors', strength: '0.5', enabled: false },
+        { name: 'zero.safetensors', strength: 0, active: true },
+        { name: 'null_strength.safetensors', strength: null, active: true },
       ],
     }],
   };
@@ -1594,6 +1597,21 @@ test('custom node registry exposes normalized LoRA Manager entries', () => {
       identity: 'weighted.safetensors',
       active: false,
       strength: 0.65,
+    },
+    {
+      identity: 'enabled_off.safetensors',
+      active: false,
+      strength: 0.5,
+    },
+    {
+      identity: 'zero.safetensors',
+      active: false,
+      strength: 0,
+    },
+    {
+      identity: 'null_strength.safetensors',
+      active: true,
+      strength: null,
     },
   ]);
 });
@@ -7580,6 +7598,25 @@ test('local match refreshes preserve keyed rows and button handlers', () => {
   assert.doesNotMatch(wireLocalMatchButtons, /addEventListener\('click'/);
   assert.match(refreshMissingListRow, /renderedSources/);
   assert.match(refreshMissingListRow, /innerHTML !== renderedSources/);
+});
+
+test('local match rows stay on a single line when the relocate button is present', () => {
+  assert.match(
+    resolverMainCssSource,
+    /\.mr-missing-browser \.mr-match-row\s*\{[^}]*grid-template-columns:\s*auto minmax\(0,\s*1fr\) auto auto;[^}]*grid-auto-flow:\s*column;[^}]*grid-auto-columns:\s*auto;/s
+  );
+  assert.match(
+    resolverMainCssSource,
+    /\.mr-match-status-group\s*\{[^}]*flex-shrink:\s*0;[^}]*flex-wrap:\s*nowrap;/s
+  );
+  assert.match(
+    resolverMainCssSource,
+    /#model-resolver-modal \.mr-local-relocate-btn\s*\{[^}]*height:\s*var\(--mr-missing-icon-button-size,\s*28px\);[^}]*min-height:\s*var\(--mr-missing-icon-button-size,\s*28px\);[^}]*padding:\s*0 var\(--mr-spacing-8\);[^}]*font-size:\s*var\(--mr-font-xs\);[^}]*white-space:\s*nowrap;[^}]*flex-shrink:\s*0;[^}]*margin-right:\s*0;/s
+  );
+  assert.match(
+    resolverMainCssSource,
+    /#model-resolver-modal \.mr-local-relocate-btn>svg\s*\{[^}]*width:\s*12px;[^}]*height:\s*12px;/s
+  );
 });
 
 test('local match rows preserve best-match and alternative rendering contracts', () => {
