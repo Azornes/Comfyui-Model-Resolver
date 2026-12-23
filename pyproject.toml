@@ -19,7 +19,9 @@ include = ["core*"]
 
 [project.optional-dependencies]
 dev = [
+    "pillow>=10.0",
     "pytest>=8.0,<9.0",
+    "pytest-asyncio>=0.23",
     "pytest-cov>=5.0,<8.0",
     "coverage>=7.0,<8.0",
     "ruff>=0.9,<1.0",

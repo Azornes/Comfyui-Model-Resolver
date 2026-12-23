@@ -54,6 +54,12 @@ jobs:
       - name: Install Python dependencies
         run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
 
+      - name: Expose lowercase package alias for tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/py_pkg"
+          ln -sfn "$GITHUB_WORKSPACE" "$RUNNER_TEMP/py_pkg/comfyui-model-resolver"
+          echo "PYTHONPATH=$RUNNER_TEMP/py_pkg" >> "$GITHUB_ENV"
+
       - name: Run Python tests with workflow coverage
         run: >-
           python -m pytest -q --cov=core.workflow
